@@ -16,16 +16,23 @@
 
 ### 2.1 总体架构
 
-推荐采用“Windows 壳程序 + 独立 QEMU 运行时 + Linux 磁盘镜像”的架构。
+推荐采用“Rust Windows 壳程序 + HTML 前端界面 + 独立 QEMU 运行时 + Linux 磁盘镜像”的架构。
 
 ```text
 Windows EXE
-  ├─ 图形界面和启动流程
+  ├─ WebView 窗口
   ├─ 环境检测与错误提示
   ├─ 资源释放与版本管理
   ├─ QEMU 进程管理
   ├─ 用户数据备份/恢复
-  └─ 本地终端或 Web 控制台入口
+  └─ 受限本地 API
+
+HTML UI
+  ├─ index.html
+  ├─ styles/
+  ├─ scripts/
+  ├─ assets/
+  └─ ui.manifest.json
 
 Bundled Runtime
   ├─ qemu-system-x86_64.exe
@@ -43,13 +50,60 @@ Linux Image
 
 建议使用 Rust 编写主程序。原因是生成 EXE 方便、进程管理可靠、依赖少、适合做安装器和启动器类软件。
 
-GUI 可选路线：
+界面建议使用 HTML/CSS/JavaScript 编写，通过 WebView2 嵌入到 Windows EXE 中。这样做有三个好处：
 
-- 第一阶段：Rust + `egui`/`eframe`，开发快，适合做 MVP。
-- 第二阶段：Rust + Tauri，界面更好做，但体积和构建复杂度更高。
-- 不建议第一阶段直接做复杂自绘终端，先把启动成功率和错误诊断做好。
+- 前端容易定制，别人可以改 HTML、CSS、图片和文案。
+- 主程序仍然是一个普通 EXE，不需要用户打开浏览器。
+- 后端能力由 Rust 控制，避免前端直接操作系统危险能力。
 
-### 2.3 虚拟化运行时
+推荐实现路线：
+
+- 第一阶段：Rust + Tauri 2 + WebView2 + 静态 HTML UI。
+- 如果 Tauri 的打包或权限模型不合适，再退到 Rust + `wry` 直接控制 WebView2。
+- 前端可以使用原生 HTML/CSS/JS 起步，不建议 MVP 引入复杂前端工程栈。
+- 后续如果界面复杂，再引入 Vite、React、Vue 或 Svelte。
+
+WebView2 分发策略：
+
+- 安装包版本：随安装器检测 WebView2 Runtime，缺失时自动安装 Evergreen Runtime。
+- 离线安装包：随包附带 WebView2 Evergreen Standalone Installer。
+- 便携版：如果必须完全离线免安装，可以考虑附带 Fixed Version Runtime，但体积会明显增大。
+- 程序启动时必须检测 WebView2 可用性，不可用时显示中文修复提示。
+
+### 2.3 HTML 界面扩展边界
+
+为了让别人方便自定义，同时避免把系统权限暴露给任意 HTML，界面扩展必须有明确边界。
+
+建议暴露给 HTML 的 API：
+
+- `getStatus()`：获取运行状态。
+- `start()`：启动 Linux 环境。
+- `stop()`：停止 Linux 环境。
+- `restart()`：重启 Linux 环境。
+- `openConsole()`：打开控制台。
+- `openDataDir()`：打开用户数据目录。
+- `openLogsDir()`：打开日志目录。
+- `createBackup()`：创建备份。
+- `restoreBackup()`：恢复备份。
+- `resetEnvironment()`：重置环境，需要后端二次确认。
+
+不允许 HTML 直接做：
+
+- 传入任意 QEMU 命令行参数。
+- 执行任意系统命令。
+- 读写任意本地文件。
+- 修改注册表、杀软配置或系统目录。
+- 访问外网脚本作为主界面代码。
+
+建议自定义方式：
+
+- 默认 UI 打包在程序资源中，保证正式版可运行。
+- 开发模式允许从 `ui-dev/` 加载外部 HTML。
+- 正式版允许加载 `custom-ui/`，但要校验 `ui.manifest.json` 的 API 版本。
+- 官方分发的自定义 UI 包应带哈希或签名。
+- HTML 只能调用稳定的后端 API，不能依赖 Rust 内部模块路径。
+
+### 2.4 虚拟化运行时
 
 推荐先用 QEMU TCG 作为基线方案，因为它不依赖用户 BIOS 开启虚拟化，也不需要管理员权限。缺点是性能较慢，所以镜像必须足够小，启动服务必须足够少。
 
@@ -59,7 +113,7 @@ GUI 可选路线：
 - 如果 WHPX 不可用，自动回退 TCG。
 - 不把 WSL2、Hyper-V、Docker 作为基础依赖，因为它们对新手环境要求过高。
 
-### 2.4 Linux 发行版选择
+### 2.5 Linux 发行版选择
 
 不建议继续以 CentOS 7 作为长期基础。CentOS 7 已于 2024-06-30 结束生命周期，后续安全维护、软件源可用性和商标合规都会变差。
 
@@ -106,6 +160,7 @@ GUI 可选路线：
 - 用户数据保存在哪里。
 - 单个安装包最大可接受体积。
 - 最低支持 Windows 版本。
+- HTML 界面是否允许用户自定义，以及自定义范围。
 
 建议第一版最低支持：
 
@@ -127,7 +182,9 @@ GUI 可选路线：
 任务：
 
 - 建立 Rust 项目骨架。
-- 集成最小 GUI。
+- 集成 Tauri/WebView2 窗口。
+- 建立最小 HTML UI，包括启动、停止、状态显示。
+- 定义前端调用后端的最小 API。
 - 下载或构建一个最小 Linux qcow2 镜像。
 - 打包 QEMU Windows 运行时。
 - 主程序启动 QEMU，并监听进程退出码。
@@ -144,6 +201,7 @@ GUI 可选路线：
 验收标准：
 
 - 双击主程序后能启动 Linux。
+- HTML 页面能通过受限 API 调用启动和停止。
 - 关闭主程序时能正确停止 QEMU。
 - QEMU 崩溃时界面显示中文错误。
 
@@ -216,6 +274,9 @@ logs/
 任务：
 
 - 设计一个简单主界面：启动、停止、重启、打开控制台、打开文件夹。
+- 用 HTML/CSS 实现主界面，不把界面逻辑写死在 Rust 代码里。
+- 定义 `ui.manifest.json`，记录 UI 名称、版本、兼容的后端 API 版本。
+- 提供一套主题变量，允许别人改颜色、文案、logo 和布局。
 - 启动过程提供取消按钮。
 - 关闭窗口时询问是否停止 Linux 环境。
 - 重置环境前自动备份用户数据。
@@ -225,6 +286,7 @@ logs/
 验收标准：
 
 - 新用户不看说明也能完成启动。
+- 替换 HTML/CSS 后，后端启动和数据保护逻辑不受影响。
 - 危险操作不会一键误删数据。
 - 所有长任务都能取消或有明确进度。
 
@@ -235,9 +297,11 @@ logs/
 任务：
 
 - 固定 Rust、QEMU、镜像构建工具版本。
+- 固定 Tauri/WebView2 相关依赖版本。
 - 生成 SBOM 或至少生成依赖清单。
 - 附带开源许可证目录。
 - 附带 QEMU 对应源码获取说明。
+- 明确 WebView2 Runtime 分发方式。
 - 代码签名。
 - 生成安装包和便携压缩包。
 - 上传后做哈希校验。
@@ -250,6 +314,7 @@ logs/
 验收标准：
 
 - 干净 Windows 10/11 机器可运行。
+- WebView2 缺失时，安装包能自动处理，便携包能给出明确修复提示。
 - 安装包和 EXE 有签名。
 - 发布物包含 `LICENSES/`、`NOTICE`、`SOURCE-OFFER`。
 
@@ -265,6 +330,8 @@ logs/
 | 中文路径 | 安装目录和用户名包含中文 |
 | 空格路径 | 安装目录包含空格 |
 | 无网络 | 软件仍能启动本地 Linux |
+| WebView2 缺失 | 安装包自动修复或便携包给出明确提示 |
+| 自定义 UI | 替换 HTML/CSS 后核心功能正常 |
 | 低内存 | 给出可理解提示 |
 | 杀软开启 | 不做可疑行为，记录拦截原因 |
 
@@ -317,6 +384,17 @@ QEMU 使用 GPL 许可证。只要分发 QEMU 二进制，就要同时满足许�
 - 所有用户数据写入用户目录。
 - 日志不记录敏感信息。
 - 网络端口只监听本机地址，除非用户明确开启外部访问。
+
+### 5.4 HTML UI 安全
+
+必须做：
+
+- 前端只调用白名单 API。
+- 后端校验所有参数，不信任 HTML 传入的数据。
+- 禁止加载远程 JavaScript 作为主界面代码。
+- 设置严格 CSP，默认只允许本地资源。
+- 自定义 UI 不能获得任意文件读写和任意命令执行能力。
+- 本地 HTTP/WebSocket 服务如确实需要，必须只绑定 `127.0.0.1`，并使用随机 token。
 
 ## 6. 关键风险
 
@@ -372,13 +450,36 @@ QEMU 使用 GPL 许可证。只要分发 QEMU 二进制，就要同时满足许�
 - 重置、升级、卸载前自动备份。
 - 提供备份恢复入口。
 
+### R6：WebView2 运行时缺失或版本异常
+
+影响：EXE 打开后界面无法显示。
+
+对策：
+
+- 安装包集成 WebView2 Runtime 检测和安装。
+- 离线包附带 WebView2 Evergreen Standalone Installer。
+- 便携包如不带 Fixed Version Runtime，必须在启动失败时显示清晰提示。
+- UI 只使用稳定 Web 平台能力，避免依赖过新的 WebView2 特性。
+
+### R7：自定义 HTML 引入安全问题
+
+影响：第三方 UI 可能误调用危险能力或加载不可信脚本。
+
+对策：
+
+- 后端 API 做白名单和参数校验。
+- 自定义 UI 默认只能改展示和调用固定动作。
+- 发布版默认禁止远程脚本。
+- 官方 UI 包做哈希或签名校验。
+
 ## 7. MVP 里程碑
 
 ### M1：能跑起来
 
 交付：
 
-- Rust GUI 启动器。
+- Rust + HTML 启动器。
+- 最小 HTML 主界面。
 - QEMU 运行时。
 - 一个最小 Linux 镜像。
 - 启动、停止、日志。
@@ -407,10 +508,14 @@ QEMU 使用 GPL 许可证。只要分发 QEMU 二进制，就要同时满足许�
 windows_image_run/
   apps/
     launcher/
+    ui/
   crates/
+    app_api/
     qemu_runner/
     diagnostics/
     image_manager/
+  custom-ui/
+    examples/
   image/
     build/
     scripts/
@@ -430,8 +535,8 @@ windows_image_run/
 先不要一上来做“最终无隐患版本”。正确顺序是：
 
 1. 明确默认 Linux 发行版和最低 Windows 版本。
-2. 做一个最小可运行原型。
+2. 创建 Rust + Tauri/WebView2 + HTML UI 的最小壳程序。
 3. 用真实 Windows 机器验证启动成功率和性能。
 4. 再补 UI、备份、打包、签名和合规。
 
-如果现在就开始开发，第一步应创建 Rust 启动器骨架和镜像/QEMU 运行时目录，然后跑通“点击按钮启动 QEMU”的最小闭环。
+如果现在就开始开发，第一步应创建 Rust 启动器骨架、HTML UI 目录和镜像/QEMU 运行时目录，然后跑通“HTML 按钮调用 Rust 后端启动 QEMU”的最小闭环。
