@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod app_log;
 pub mod bootstrap;
 pub mod chromium_launcher;
 pub mod instance_lock;
