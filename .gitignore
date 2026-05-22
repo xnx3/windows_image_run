@@ -1,5 +1,6 @@
 # Rust 构建产物只由本机生成，不能进入源码历史。
 /target/
+/windows-image-run-launcher.exe
 
 # 随包运行时体积很大，版本需要在发布材料中记录，不直接提交到源码仓库。
 /runtime/chromium/*
