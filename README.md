@@ -234,7 +234,89 @@ powershell -ExecutionPolicy Bypass -File scripts/check-runtime-layout.ps1
 
 该脚本只检查文件位置和 qcow2 基础格式，不会修改运行时目录。
 
-## 7. 第一阶段验收标准
+## 7. 本地启动测试与发布清理
+
+### 7.1 本地测试启动
+
+启动前先确认运行布局：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/check-runtime-layout.ps1
+```
+
+全部显示 `[OK]` 后再启动。当前仓库开发态可以直接运行：
+
+```powershell
+cargo run -p windows-image-run-launcher
+```
+
+启动器打开内置 UI 后点击“启动”。Docker Host 会启动 QEMU，加载 `container-images/` 下的镜像包，并执行 `compose/docker-compose.yml`。
+
+业务 Web 服务固定从 Windows 访问：
+
+```text
+http://127.0.0.1:18080
+```
+
+如果 UI 没有自动打开，可查看终端输出的本地控制界面地址，手动用浏览器打开。
+
+### 7.2 测试数据不会污染基础盘
+
+`images/base/docker-host.qcow2` 是基础盘，不直接写入运行状态。启动器启动前会通过 `qemu-img` 创建：
+
+```text
+images/overlay/user.qcow2
+```
+
+Docker 加载进去的业务镜像、容器状态、Docker 数据和虚拟机运行状态会写入 `images/overlay/user.qcow2`。本地测试不会污染 `images/base/docker-host.qcow2`。
+
+注意：如果把 `images/overlay/user.qcow2` 一起打包给别人，就会把本机测试后的 Docker 镜像、容器状态和运行数据一起带过去。
+
+### 7.3 发布前清理规则
+
+发布给别人前应保留：
+
+```text
+runtime/qemu/
+images/base/docker-host.qcow2
+compose/docker-compose.yml
+container-images/
+shared/service/config.properties
+shared/service/domain.json
+```
+
+发布给别人前不要带：
+
+```text
+images/overlay/user.qcow2
+data/state/
+logs/
+```
+
+如果业务不希望带测试数据，还应清空这些运行数据目录，只保留目录本身：
+
+```text
+shared/service/logs/
+shared/service/cache/
+shared/service/data/
+shared/redis/datafile/
+```
+
+本地测试后想恢复干净状态，可以先停止启动器和 QEMU，然后删除：
+
+```powershell
+Remove-Item -LiteralPath images/overlay/user.qcow2 -Force
+Remove-Item -LiteralPath logs/* -Recurse -Force
+Remove-Item -LiteralPath data/state/* -Recurse -Force
+Remove-Item -LiteralPath shared/service/logs/* -Recurse -Force
+Remove-Item -LiteralPath shared/service/cache/* -Recurse -Force
+Remove-Item -LiteralPath shared/service/data/* -Recurse -Force
+Remove-Item -LiteralPath shared/redis/datafile/* -Recurse -Force
+```
+
+这些命令只清理运行态文件，不会删除 Docker Host 基础盘和业务镜像包。
+
+## 8. 第一阶段验收标准
 
 - 双击便携包内启动器后能通过内置 Chromium 打开内置 HTML UI。
 - UI 显示启动中、运行中、失败、已停止等状态。
@@ -255,7 +337,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-runtime-layout.ps1
 - 中文路径和空格路径下能正常工作。
 - 程序不写系统目录、不修改系统注册表、不默认要求管理员权限。
 
-## 8. 第一阶段测试矩阵
+## 9. 第一阶段测试矩阵
 
 优先覆盖：
 
@@ -280,7 +362,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-runtime-layout.ps1
 - QEMU 异常退出。
 - 杀软开启。
 
-## 9. 风险点
+## 10. 风险点
 
 ### R1：Docker Host 镜像维护
 
@@ -364,7 +446,7 @@ QEMU、Linux Docker Host、Docker Engine、Chromium 和业务镜像涉及许可�
 - 主程序与 QEMU 保持进程边界。
 - 业务镜像来源和许可由发布说明记录。
 
-## 10. 后续版本再做
+## 11. 后续版本再做
 
 - overlay 备份。
 - overlay 恢复。
