@@ -1,6 +1,7 @@
 use crate::chromium_launcher::open_ui;
 use crate::portable_paths::PortablePaths;
 use crate::resource_config::ResourceConfig;
+use crate::startup_diagnostics::run_startup_diagnostics;
 use serde_json::{json, Value};
 use std::error::Error;
 use std::fmt;
@@ -97,7 +98,7 @@ fn route_request(request: HttpRequest, context: &ApiContext) -> HttpResponse {
         ("GET", "/api/status") => get_status(context),
         ("GET", "/api/resource-config") => get_resource_config(context),
         ("PUT", "/api/resource-config") => save_resource_config(&request.body, context),
-        ("POST", "/api/start") => not_implemented("QEMU 启动尚未接入。"),
+        ("POST", "/api/start") => start_qemu(context),
         ("POST", "/api/stop") => not_implemented("QEMU 停止尚未接入。"),
         ("POST", "/api/open-logs-dir") => open_dir(&context.paths.logs_dir(), "日志目录"),
         ("POST", "/api/open-shared-dir") => open_dir(&context.paths.shared_dir(), "共享目录"),
@@ -201,6 +202,50 @@ fn resource_config_response(config: ResourceConfig) -> HttpResponse {
         json!({
             "cpuCores": config.cpu_cores(),
             "memoryMib": config.memory_mib()
+        }),
+    )
+}
+
+fn start_qemu(context: &ApiContext) -> HttpResponse {
+    let resource_config = match context.state.lock() {
+        Ok(state) => state.resource_config,
+        Err(_) => {
+            return json_response(
+                500,
+                json!({
+                    "message": "启动器状态不可用，无法启动 QEMU。"
+                }),
+            )
+        }
+    };
+
+    let report = run_startup_diagnostics(&context.paths, resource_config);
+    if !report.is_ok() {
+        let issues = report
+            .issues()
+            .iter()
+            .map(|issue| {
+                json!({
+                    "message": issue.to_string(),
+                    "suggestion": issue.suggestion(),
+                    "path": issue.path().map(|path| path.display().to_string())
+                })
+            })
+            .collect::<Vec<_>>();
+
+        return json_response(
+            400,
+            json!({
+                "message": report.summary(),
+                "issues": issues
+            }),
+        );
+    }
+
+    json_response(
+        501,
+        json!({
+            "message": "启动前诊断已通过，但 QEMU 进程启动尚未接入。"
         }),
     )
 }
