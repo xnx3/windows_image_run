@@ -26,6 +26,25 @@ function Test-Qcow2Magic {
     }
 }
 
+function Test-LoopbackTcpPortAvailable {
+    param([Parameter(Mandatory)][int]$Port)
+
+    $listener = $null
+    try {
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Parse('127.0.0.1'), $Port)
+        $listener.Start()
+        return $true
+    }
+    catch {
+        return $false
+    }
+    finally {
+        if ($null -ne $listener) {
+            $listener.Stop()
+        }
+    }
+}
+
 $checks = @(
     @{
         Label = 'QEMU executable';
@@ -96,6 +115,15 @@ if (Test-Path -LiteralPath $imageTarDir -PathType Container) {
     else {
         Write-Host "[OK] Docker image tar files: $($tarFiles.Count)"
     }
+}
+
+if (Test-LoopbackTcpPortAvailable -Port 18080) {
+    Write-Host '[OK] Web service port: 127.0.0.1:18080'
+}
+else {
+    $failed = $true
+    Write-Host '[FAIL] Web service port: 127.0.0.1:18080 is occupied.'
+    Write-Host '       Required: QEMU forwards this Windows port to Docker Host port 8080.'
 }
 
 if ($failed) {
