@@ -11,6 +11,9 @@ pub const HOST_WEB_PORT: u16 = 18_080;
 /// Docker Host 内部承接业务 Web 服务的固定端口。
 pub const GUEST_WEB_PORT: u16 = 8080;
 
+/// Docker Host 内部数据导出服务端口。
+pub const GUEST_EXPORT_PORT: u16 = 18_082;
+
 /// 第一阶段 QEMU 启动命令。
 ///
 /// 这个结构只保存可执行文件路径和受控参数列表。它不启动进程，
@@ -26,7 +29,6 @@ impl QemuCommand {
     /// 根据便携路径和资源配置生成第一阶段 QEMU 命令。
     pub fn build(paths: &PortablePaths, resource_config: ResourceConfig) -> Self {
         let overlay_image = paths.overlay_image();
-        let portable_root = paths.root();
         let serial_log = paths.qemu_serial_log();
 
         let args = vec![
@@ -38,8 +40,7 @@ impl QemuCommand {
             resource_config.memory_mib().to_string(),
             "-netdev".to_string(),
             format!(
-                "user,id=net0,smb={},hostfwd=tcp:127.0.0.1:{HOST_WEB_PORT}-:{GUEST_WEB_PORT}",
-                portable_root.display()
+                "user,id=net0,hostfwd=tcp:127.0.0.1:{HOST_WEB_PORT}-:{GUEST_WEB_PORT},hostfwd=tcp:127.0.0.1:{GUEST_EXPORT_PORT}-:{GUEST_EXPORT_PORT}"
             ),
             "-device".to_string(),
             "virtio-net-pci,netdev=net0".to_string(),
@@ -73,7 +74,9 @@ impl QemuCommand {
 
 #[cfg(test)]
 mod tests {
-    use super::{QemuCommand, GUEST_WEB_PORT, HOST_WEB_PORT, QEMU_EXECUTABLE_NAME};
+    use super::{
+        QemuCommand, GUEST_EXPORT_PORT, GUEST_WEB_PORT, HOST_WEB_PORT, QEMU_EXECUTABLE_NAME,
+    };
     use crate::portable_paths::PortablePaths;
     use crate::resource_config::ResourceConfig;
     use std::path::PathBuf;
@@ -97,8 +100,7 @@ mod tests {
         assert!(command.args().contains(&"-m".to_string()));
         assert!(command.args().contains(&"8192".to_string()));
         assert!(command.args().contains(&format!(
-            "user,id=net0,smb={},hostfwd=tcp:127.0.0.1:{HOST_WEB_PORT}-:{GUEST_WEB_PORT}",
-            root.display()
+            "user,id=net0,hostfwd=tcp:127.0.0.1:{HOST_WEB_PORT}-:{GUEST_WEB_PORT},hostfwd=tcp:127.0.0.1:{GUEST_EXPORT_PORT}-:{GUEST_EXPORT_PORT}"
         )));
         assert!(command
             .args()

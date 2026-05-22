@@ -6,6 +6,7 @@ pub mod chromium_launcher;
 pub mod instance_lock;
 pub mod local_api;
 pub mod overlay_image;
+pub mod package_file_server;
 pub mod portable_paths;
 pub mod qemu_command;
 pub mod qemu_runner;

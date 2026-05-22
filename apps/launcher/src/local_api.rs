@@ -1,6 +1,7 @@
 use crate::app_log::AppLog;
 use crate::chromium_launcher::open_ui;
 use crate::overlay_image::ensure_overlay_image;
+use crate::package_file_server::{self, PackageFileServer};
 use crate::portable_paths::PortablePaths;
 use crate::qemu_command::{QemuCommand, HOST_WEB_PORT};
 use crate::qemu_runner::{QemuProcess, QemuProcessState};
@@ -51,6 +52,7 @@ struct ApiState {
     runtime_state: RuntimeState,
     resource_config: ResourceConfig,
     qemu_process: Option<QemuProcess>,
+    package_file_server: Option<PackageFileServer>,
 }
 
 /// 启动本地 API 服务并阻塞当前线程。
@@ -66,6 +68,7 @@ pub fn run(paths: PortablePaths, log: AppLog) -> Result<(), LocalApiError> {
             runtime_state: RuntimeState::Stopped,
             resource_config: ResourceConfig::default(),
             qemu_process: None,
+            package_file_server: None,
         }),
     });
 
@@ -312,6 +315,16 @@ fn start_qemu(context: &ApiContext) -> HttpResponse {
     }
 
     let command = QemuCommand::build(&context.paths, resource_config);
+    if let Err(error) = ensure_package_file_server(context) {
+        log_error(context, format!("包文件服务启动失败：{error}"));
+        return json_response(
+            500,
+            json!({
+                "message": error.to_string()
+            }),
+        );
+    }
+
     let process = match QemuProcess::start(&command) {
         Ok(process) => process,
         Err(error) => {
@@ -347,6 +360,26 @@ fn start_qemu(context: &ApiContext) -> HttpResponse {
             "message": "QEMU 已启动。"
         }),
     )
+}
+
+fn ensure_package_file_server(
+    context: &ApiContext,
+) -> Result<(), package_file_server::PackageFileServerError> {
+    let mut state = match context.state.lock() {
+        Ok(state) => state,
+        Err(_) => return Ok(()),
+    };
+    if state.package_file_server.is_some() {
+        return Ok(());
+    }
+
+    let server = package_file_server::start(context.paths.clone(), context.log.clone())?;
+    log_info(
+        context,
+        format!("包文件服务已启动：http://{}/", server.address()),
+    );
+    state.package_file_server = Some(server);
+    Ok(())
 }
 
 fn stop_qemu(context: &ApiContext) -> HttpResponse {
