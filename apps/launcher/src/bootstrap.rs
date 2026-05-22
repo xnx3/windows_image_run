@@ -28,6 +28,7 @@ fn writable_dirs(paths: &PortablePaths) -> Vec<RequiredDir> {
         RequiredDir::new("启动器状态目录", paths.state_dir()),
         RequiredDir::new("日志目录", paths.logs_dir()),
         RequiredDir::new("固定共享目录", paths.shared_dir()),
+        RequiredDir::new("导出数据目录", paths.exports_dir()),
     ]
 }
 
@@ -202,6 +203,7 @@ mod tests {
         assert!(paths.state_dir().is_dir());
         assert!(paths.logs_dir().is_dir());
         assert!(paths.shared_dir().is_dir());
+        assert!(paths.exports_dir().is_dir());
 
         remove_test_root(&root);
     }

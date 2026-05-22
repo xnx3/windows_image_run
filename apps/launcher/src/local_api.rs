@@ -3,20 +3,20 @@ use crate::chromium_launcher::open_ui;
 use crate::overlay_image::ensure_overlay_image;
 use crate::package_file_server::{self, PackageFileServer};
 use crate::portable_paths::PortablePaths;
-use crate::qemu_command::{QemuCommand, HOST_WEB_PORT};
+use crate::qemu_command::{QemuCommand, GUEST_EXPORT_PORT, HOST_WEB_PORT};
 use crate::qemu_runner::{QemuProcess, QemuProcessState};
 use crate::resource_config::ResourceConfig;
 use crate::startup_diagnostics::run_startup_diagnostics;
 use serde_json::{json, Value};
 use std::error::Error;
 use std::fmt;
-use std::fs;
+use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// 本地 API 只绑定回环地址，避免把控制面暴露到局域网。
 const LOOPBACK_BIND_ADDR: &str = "127.0.0.1:0";
@@ -146,6 +146,7 @@ fn route_request(request: HttpRequest, context: &ApiContext) -> HttpResponse {
         ("PUT", "/api/resource-config") => save_resource_config(&request.body, context),
         ("POST", "/api/start") => start_qemu(context),
         ("POST", "/api/stop") => stop_qemu(context),
+        ("POST", "/api/export-shared-data") => export_shared_data(context),
         ("POST", "/api/open-logs-dir") => open_dir(&context.paths.logs_dir(), "日志目录"),
         ("POST", "/api/open-shared-dir") => open_dir(&context.paths.shared_dir(), "共享目录"),
         _ => json_response(
@@ -426,6 +427,93 @@ fn stop_qemu(context: &ApiContext) -> HttpResponse {
     )
 }
 
+fn export_shared_data(context: &ApiContext) -> HttpResponse {
+    match context.state.lock() {
+        Ok(mut state) => {
+            if refresh_runtime_state(context, &mut state) != RuntimeState::Running {
+                return json_response(
+                    409,
+                    json!({
+                        "message": "QEMU 未运行，无法导出虚拟机内 shared 数据。"
+                    }),
+                );
+            }
+        }
+        Err(_) => {
+            return json_response(
+                500,
+                json!({
+                    "message": "启动器状态不可用，无法导出 shared 数据。"
+                }),
+            )
+        }
+    }
+
+    match download_shared_export(&context.paths) {
+        Ok(path) => json_response(
+            200,
+            json!({
+                "message": format!("shared 数据已导出：{}", path.display()),
+                "path": path.display().to_string()
+            }),
+        ),
+        Err(error) => json_response(
+            500,
+            json!({
+                "message": format!("导出 shared 数据失败：{error}")
+            }),
+        ),
+    }
+}
+
+fn download_shared_export(paths: &PortablePaths) -> Result<std::path::PathBuf, LocalApiError> {
+    fs::create_dir_all(paths.exports_dir()).map_err(LocalApiError::WriteExport)?;
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let target = paths
+        .exports_dir()
+        .join(format!("shared-export-{timestamp}.tar.gz"));
+
+    let mut stream = TcpStream::connect(("127.0.0.1", GUEST_EXPORT_PORT))
+        .map_err(LocalApiError::ConnectExportServer)?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(120)))
+        .map_err(LocalApiError::ReadExport)?;
+    write!(
+        stream,
+        "GET /export HTTP/1.1\r\nHost: 127.0.0.1:{GUEST_EXPORT_PORT}\r\nConnection: close\r\n\r\n"
+    )
+    .map_err(LocalApiError::WriteExport)?;
+
+    let mut reader = BufReader::new(stream);
+    let mut status_line = String::new();
+    reader
+        .read_line(&mut status_line)
+        .map_err(LocalApiError::ReadExport)?;
+    if !status_line.contains(" 200 ") {
+        return Err(LocalApiError::ExportServerStatus(
+            status_line.trim().to_string(),
+        ));
+    }
+
+    loop {
+        let mut header = String::new();
+        reader
+            .read_line(&mut header)
+            .map_err(LocalApiError::ReadExport)?;
+        if header == "\r\n" || header == "\n" || header.is_empty() {
+            break;
+        }
+    }
+
+    let mut file = File::create(&target).map_err(LocalApiError::WriteExport)?;
+    std::io::copy(&mut reader, &mut file).map_err(LocalApiError::WriteExport)?;
+    file.flush().map_err(LocalApiError::WriteExport)?;
+    Ok(target)
+}
+
 fn refresh_runtime_state(context: &ApiContext, state: &mut ApiState) -> RuntimeState {
     let Some(process) = state.qemu_process.as_mut() else {
         state.runtime_state = RuntimeState::Stopped;
@@ -660,6 +748,14 @@ pub enum LocalApiError {
     MalformedRequest,
     /// 响应写回失败。
     WriteResponse(std::io::Error),
+    /// 无法连接 Docker Host 数据导出服务。
+    ConnectExportServer(std::io::Error),
+    /// 无法读取 Docker Host 数据导出响应。
+    ReadExport(std::io::Error),
+    /// 无法写入导出的数据包。
+    WriteExport(std::io::Error),
+    /// Docker Host 数据导出服务返回非成功状态。
+    ExportServerStatus(String),
 }
 
 impl fmt::Display for LocalApiError {
@@ -671,6 +767,16 @@ impl fmt::Display for LocalApiError {
             Self::EmptyRequest => write!(formatter, "本地 API 请求为空"),
             Self::MalformedRequest => write!(formatter, "本地 API 请求格式不正确"),
             Self::WriteResponse(error) => write!(formatter, "无法写回本地 API 响应：{error}"),
+            Self::ConnectExportServer(error) => {
+                write!(formatter, "无法连接 Docker Host 数据导出服务：{error}")
+            }
+            Self::ReadExport(error) => {
+                write!(formatter, "无法读取 Docker Host 数据导出响应：{error}")
+            }
+            Self::WriteExport(error) => write!(formatter, "无法写入导出的数据包：{error}"),
+            Self::ExportServerStatus(status) => {
+                write!(formatter, "Docker Host 数据导出服务返回异常状态：{status}")
+            }
         }
     }
 }
@@ -681,8 +787,11 @@ impl Error for LocalApiError {
             Self::Bind(error)
             | Self::ReadLocalAddr(error)
             | Self::ReadRequest(error)
-            | Self::WriteResponse(error) => Some(error),
-            Self::EmptyRequest | Self::MalformedRequest => None,
+            | Self::WriteResponse(error)
+            | Self::ConnectExportServer(error)
+            | Self::ReadExport(error)
+            | Self::WriteExport(error) => Some(error),
+            Self::EmptyRequest | Self::MalformedRequest | Self::ExportServerStatus(_) => None,
         }
     }
 }

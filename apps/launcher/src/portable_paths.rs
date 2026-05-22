@@ -96,6 +96,11 @@ impl PortablePaths {
         self.join(["shared"])
     }
 
+    /// 从 Docker Host 导出的 shared 数据包目录。
+    pub fn exports_dir(&self) -> PathBuf {
+        self.join(["exports"])
+    }
+
     /// 固定 compose 目录。
     pub fn compose_dir(&self) -> PathBuf {
         self.join(["compose"])
@@ -226,6 +231,7 @@ mod tests {
             root.join(r"images\overlay\user.qcow2")
         );
         assert_eq!(paths.shared_dir(), root.join("shared"));
+        assert_eq!(paths.exports_dir(), root.join("exports"));
         assert_eq!(paths.compose_dir(), root.join("compose"));
         assert_eq!(
             paths.compose_file(),

@@ -72,10 +72,74 @@ write_files:
 
       [Install]
       WantedBy=multi-user.target
+  - path: /usr/local/bin/windows-image-run-export-server.py
+    permissions: '0755'
+    owner: root:root
+    content: |
+      #!/usr/bin/env python3
+      import http.server
+      import os
+      import shutil
+      import tarfile
+      import tempfile
+      import time
+
+      SHARED_DIR = "/opt/windows-image-run/shared"
+      LISTEN = ("0.0.0.0", 18082)
+
+      class Handler(http.server.BaseHTTPRequestHandler):
+          def do_GET(self):
+              if self.path.split("?", 1)[0] != "/export":
+                  self.send_error(404)
+                  return
+
+              fd, archive_path = tempfile.mkstemp(prefix="windows-image-run-shared-", suffix=".tar.gz")
+              os.close(fd)
+              try:
+                  with tarfile.open(archive_path, "w:gz") as archive:
+                      archive.add(SHARED_DIR, arcname="shared")
+
+                  self.send_response(200)
+                  self.send_header("Content-Type", "application/gzip")
+                  self.send_header("Content-Length", str(os.path.getsize(archive_path)))
+                  self.send_header("Content-Disposition", f'attachment; filename="shared-export-{int(time.time())}.tar.gz"')
+                  self.end_headers()
+                  with open(archive_path, "rb") as archive:
+                      shutil.copyfileobj(archive, self.wfile)
+              finally:
+                  try:
+                      os.remove(archive_path)
+                  except FileNotFoundError:
+                      pass
+
+          def log_message(self, format, *args):
+              return
+
+      if __name__ == "__main__":
+          os.makedirs(SHARED_DIR, exist_ok=True)
+          http.server.ThreadingHTTPServer(LISTEN, Handler).serve_forever()
+  - path: /etc/systemd/system/windows-image-run-export.service
+    permissions: '0644'
+    owner: root:root
+    content: |
+      [Unit]
+      Description=Windows Image Run shared data export server
+      After=network.target
+
+      [Service]
+      Type=simple
+      ExecStart=/usr/local/bin/windows-image-run-export-server.py
+      Restart=on-failure
+      RestartSec=3s
+
+      [Install]
+      WantedBy=multi-user.target
 
 runcmd:
   - growpart /dev/vda 1 || true
   - resize2fs /dev/vda1 || true
   - systemctl enable docker
+  - systemctl enable windows-image-run-export.service
   - systemctl enable windows-image-run.service
+  - systemctl start windows-image-run-export.service
   - systemctl start windows-image-run.service

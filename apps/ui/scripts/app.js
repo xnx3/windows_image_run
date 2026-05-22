@@ -10,6 +10,7 @@ const api = {
   resourceConfig: "/api/resource-config",
   openLogs: "/api/open-logs-dir",
   openShared: "/api/open-shared-dir",
+  exportShared: "/api/export-shared-data",
 };
 
 const statusBadge = document.querySelector("#statusBadge");
@@ -25,6 +26,7 @@ const buttons = {
   refresh: document.querySelector("#refreshButton"),
   openLogs: document.querySelector("#openLogsButton"),
   openShared: document.querySelector("#openSharedButton"),
+  exportShared: document.querySelector("#exportSharedButton"),
 };
 
 function setBusy(element, busy) {
@@ -102,6 +104,7 @@ buttons.stop.addEventListener("click", () => runCommand(buttons.stop, api.stop, 
 buttons.refresh.addEventListener("click", refreshStatus);
 buttons.openLogs.addEventListener("click", () => runCommand(buttons.openLogs, api.openLogs, "已打开日志目录。"));
 buttons.openShared.addEventListener("click", () => runCommand(buttons.openShared, api.openShared, "已打开共享目录。"));
+buttons.exportShared.addEventListener("click", () => runCommand(buttons.exportShared, api.exportShared, "运行数据已导出。"));
 
 resourceForm.addEventListener("submit", async (event) => {
   event.preventDefault();
