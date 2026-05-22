@@ -52,11 +52,22 @@ docker compose -f compose/docker-compose.yml up
 
 第一阶段默认业务是普通 Web 服务：
 
-- `docker-compose.yml` 应声明服务端口。
+- `docker-compose.yml` 应让 Web 服务在 Docker Host 内通过 `8080` 端口可访问。
+- 启动器固定把 Windows `127.0.0.1:18080` 转发到 Docker Host `8080`。
 - 容器需要共享文件时使用固定 `shared/`。
 - 不依赖用户机器上的 Docker Desktop。
 - 不依赖宿主机任意路径。
 - 不要求用户进入 Docker Host 内部操作。
+
+示例：
+
+```yaml
+services:
+  web:
+    image: your-image:latest
+    ports:
+      - "8080:80"
+```
 
 ## 5. 不做范围
 

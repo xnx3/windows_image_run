@@ -74,6 +74,7 @@ shared/
 - Docker Host 启动后负责加载 `container-images/*.tar`。
 - Docker Host 加载完成后执行 `docker compose -f compose/docker-compose.yml up`。
 - `shared/` 是业务容器需要和 Windows 共享文件时使用的固定目录。
+- 第一阶段固定把 Windows `127.0.0.1:18080` 转发到 Docker Host `8080`，业务 Web 服务应在 Docker Host 内监听或映射到 `8080`。
 
 第一阶段不支持 UI 选择任意 compose 文件、任意镜像目录或任意主机路径。
 
@@ -222,7 +223,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-runtime-layout.ps1
 - Docker Host 自动加载 `container-images/*.tar`。
 - Docker Host 自动执行 `compose/docker-compose.yml`。
 - 用户不需要进入 QEMU 镜像内部操作。
-- Web 服务可通过约定端口访问。
+- Web 服务可通过 Windows `127.0.0.1:18080` 访问。
 - 用户可点击停止。
 - QEMU 崩溃后 UI 显示失败状态并保留日志，不自动重启。
 - 重复双击同一便携包不会启动第二个 QEMU 实例，并显示明确中文提示。

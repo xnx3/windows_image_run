@@ -5,6 +5,12 @@ use std::path::{Path, PathBuf};
 /// 第一阶段固定的 QEMU 可执行文件名。
 pub const QEMU_EXECUTABLE_NAME: &str = "qemu-system-x86_64.exe";
 
+/// Windows 侧访问业务 Web 服务的固定端口。
+pub const HOST_WEB_PORT: u16 = 18_080;
+
+/// Docker Host 内部承接业务 Web 服务的固定端口。
+pub const GUEST_WEB_PORT: u16 = 8080;
+
 /// 第一阶段 QEMU 启动命令。
 ///
 /// 这个结构只保存可执行文件路径和受控参数列表。它不启动进程，
@@ -32,7 +38,7 @@ impl QemuCommand {
             "-m".to_string(),
             resource_config.memory_mib().to_string(),
             "-netdev".to_string(),
-            "user,id=net0".to_string(),
+            format!("user,id=net0,hostfwd=tcp:127.0.0.1:{HOST_WEB_PORT}-:{GUEST_WEB_PORT}"),
             "-device".to_string(),
             "virtio-net-pci,netdev=net0".to_string(),
             "-drive".to_string(),
@@ -76,7 +82,7 @@ impl QemuCommand {
 
 #[cfg(test)]
 mod tests {
-    use super::{QemuCommand, QEMU_EXECUTABLE_NAME};
+    use super::{QemuCommand, GUEST_WEB_PORT, HOST_WEB_PORT, QEMU_EXECUTABLE_NAME};
     use crate::portable_paths::PortablePaths;
     use crate::resource_config::ResourceConfig;
     use std::path::PathBuf;
@@ -99,6 +105,9 @@ mod tests {
         assert!(command.args().contains(&"4".to_string()));
         assert!(command.args().contains(&"-m".to_string()));
         assert!(command.args().contains(&"8192".to_string()));
+        assert!(command.args().contains(&format!(
+            "user,id=net0,hostfwd=tcp:127.0.0.1:{HOST_WEB_PORT}-:{GUEST_WEB_PORT}"
+        )));
         assert!(command
             .args()
             .iter()

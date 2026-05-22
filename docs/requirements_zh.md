@@ -43,6 +43,7 @@
 - Docker Host 内置 Docker Engine 和 compose 能力。
 - Docker Host 自动加载 `container-images/*.tar`。
 - Docker Host 自动执行 `compose/docker-compose.yml`。
+- Windows `127.0.0.1:18080` 固定转发到 Docker Host `8080`。
 - 业务服务先按普通 Web 服务处理。
 - QEMU 默认使用 TCG。
 - user-mode network。
@@ -159,7 +160,7 @@ Docker Host 镜像启动后必须按固定合同工作：
 - Docker Host 能自动加载 `container-images/*.tar`。
 - Docker Host 能自动执行 `compose/docker-compose.yml`。
 - 用户不需要进入 QEMU 内部操作。
-- Web 服务能按 compose 约定端口访问。
+- Web 服务能通过 Windows `127.0.0.1:18080` 访问。
 - CPU/内存配置非法时，后端拒绝并返回中文错误。
 - 点击停止后能终止 QEMU。
 - QEMU 崩溃后 UI 显示失败状态并保留日志。
