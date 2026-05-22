@@ -7,6 +7,7 @@ pub mod local_api;
 pub mod portable_paths;
 pub mod qemu_command;
 pub mod resource_config;
+pub mod startup_diagnostics;
 
 use bootstrap::ensure_writable_dirs;
 use instance_lock::InstanceLock;
