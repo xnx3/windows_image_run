@@ -2,11 +2,13 @@
 
 pub mod bootstrap;
 pub mod instance_lock;
+pub mod local_api;
 pub mod portable_paths;
 pub mod resource_config;
 
 use bootstrap::ensure_writable_dirs;
 use instance_lock::InstanceLock;
+use local_api::run as run_local_api;
 use portable_paths::PortablePaths;
 
 /// 启动器第一阶段入口。
@@ -37,4 +39,9 @@ fn main() {
     }
 
     println!("便携包根目录：{}", paths.root().display());
+
+    if let Err(error) = run_local_api(paths) {
+        eprintln!("本地 API 启动失败：{error}");
+        std::process::exit(1);
+    }
 }

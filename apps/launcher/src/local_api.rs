@@ -1,0 +1,392 @@
+use crate::portable_paths::PortablePaths;
+use crate::resource_config::ResourceConfig;
+use serde_json::{json, Value};
+use std::error::Error;
+use std::fmt;
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::Path;
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+
+/// 本地 API 只绑定回环地址，避免把控制面暴露到局域网。
+const LOOPBACK_BIND_ADDR: &str = "127.0.0.1:0";
+
+/// 第一阶段运行状态。
+///
+/// 当前还没有接入 QEMU，所以状态只表达启动器控制面本身可用。
+/// QEMU 生命周期接入后，应把状态来源收敛到单独的 runner 状态模块，
+/// 不要让 API 层自己猜测进程状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RuntimeState {
+    Stopped,
+    Failed,
+}
+
+/// 本地 API 运行时共享状态。
+///
+/// 第一阶段先保存进程内状态，后续接入配置文件时应继续复用
+/// `ResourceConfig` 的校验入口，避免 UI 保存和 QEMU 参数生成出现两套规则。
+#[derive(Debug)]
+struct ApiState {
+    runtime_state: RuntimeState,
+    resource_config: ResourceConfig,
+}
+
+/// 启动本地 API 服务并阻塞当前线程。
+pub fn run(paths: PortablePaths) -> Result<(), LocalApiError> {
+    let listener = TcpListener::bind(LOOPBACK_BIND_ADDR).map_err(LocalApiError::Bind)?;
+    let address = listener
+        .local_addr()
+        .map_err(LocalApiError::ReadLocalAddr)?;
+    let context = Arc::new(ApiContext {
+        paths,
+        state: Mutex::new(ApiState {
+            runtime_state: RuntimeState::Stopped,
+            resource_config: ResourceConfig::default(),
+        }),
+    });
+
+    println!("本地控制界面：http://{address}/");
+
+    for stream in listener.incoming() {
+        match stream {
+            Ok(stream) => {
+                let context = Arc::clone(&context);
+                if let Err(error) = handle_connection(stream, &context) {
+                    eprintln!("处理本地 API 请求失败：{error}");
+                }
+            }
+            Err(error) => eprintln!("接受本地 API 连接失败：{error}"),
+        }
+    }
+
+    Ok(())
+}
+
+#[derive(Debug)]
+struct ApiContext {
+    paths: PortablePaths,
+    state: Mutex<ApiState>,
+}
+
+fn handle_connection(mut stream: TcpStream, context: &ApiContext) -> Result<(), LocalApiError> {
+    let request = HttpRequest::read_from(&mut stream)?;
+    let response = route_request(request, context);
+    response
+        .write_to(&mut stream)
+        .map_err(LocalApiError::WriteResponse)
+}
+
+fn route_request(request: HttpRequest, context: &ApiContext) -> HttpResponse {
+    match (request.method.as_str(), request.path.as_str()) {
+        ("GET", "/") => serve_static_file(&context.paths.ui_index(), "text/html; charset=utf-8"),
+        ("GET", "/styles/app.css") => {
+            serve_static_file(&context.paths.ui_styles(), "text/css; charset=utf-8")
+        }
+        ("GET", "/scripts/app.js") => serve_static_file(
+            &context.paths.ui_script(),
+            "application/javascript; charset=utf-8",
+        ),
+        ("GET", "/api/status") => get_status(context),
+        ("GET", "/api/resource-config") => get_resource_config(context),
+        ("PUT", "/api/resource-config") => save_resource_config(&request.body, context),
+        ("POST", "/api/start") => not_implemented("QEMU 启动尚未接入。"),
+        ("POST", "/api/stop") => not_implemented("QEMU 停止尚未接入。"),
+        ("POST", "/api/open-logs-dir") => open_dir(&context.paths.logs_dir(), "日志目录"),
+        ("POST", "/api/open-shared-dir") => open_dir(&context.paths.shared_dir(), "共享目录"),
+        _ => json_response(
+            404,
+            json!({
+                "message": "接口不存在或不在第一阶段白名单中。"
+            }),
+        ),
+    }
+}
+
+fn get_status(context: &ApiContext) -> HttpResponse {
+    let state = match context.state.lock() {
+        Ok(state) => state.runtime_state,
+        Err(_) => RuntimeState::Failed,
+    };
+
+    let (state_code, label, message) = match state {
+        RuntimeState::Stopped => ("stopped", "已停止", "启动器已就绪，QEMU 尚未启动。"),
+        RuntimeState::Failed => ("failed", "失败", "启动器状态锁已损坏，请查看日志。"),
+    };
+
+    json_response(
+        200,
+        json!({
+            "state": state_code,
+            "label": label,
+            "message": message
+        }),
+    )
+}
+
+fn get_resource_config(context: &ApiContext) -> HttpResponse {
+    let state = match context.state.lock() {
+        Ok(state) => state,
+        Err(_) => {
+            return json_response(
+                500,
+                json!({
+                    "message": "资源配置状态不可用。"
+                }),
+            )
+        }
+    };
+
+    resource_config_response(state.resource_config)
+}
+
+fn save_resource_config(body: &[u8], context: &ApiContext) -> HttpResponse {
+    let value: Value = match serde_json::from_slice(body) {
+        Ok(value) => value,
+        Err(_) => {
+            return json_response(
+                400,
+                json!({
+                    "message": "资源配置 JSON 格式不正确。"
+                }),
+            )
+        }
+    };
+
+    let Some(cpu_cores) = value.get("cpuCores").and_then(Value::as_u64) else {
+        return json_response(400, json!({ "message": "缺少 CPU 核心数。" }));
+    };
+    let Some(memory_mib) = value.get("memoryMib").and_then(Value::as_u64) else {
+        return json_response(400, json!({ "message": "缺少内存 MiB。" }));
+    };
+
+    let Ok(cpu_cores) = u16::try_from(cpu_cores) else {
+        return json_response(400, json!({ "message": "CPU 核心数超出允许范围。" }));
+    };
+    let Ok(memory_mib) = u32::try_from(memory_mib) else {
+        return json_response(400, json!({ "message": "内存 MiB 超出允许范围。" }));
+    };
+
+    let config = match ResourceConfig::new(cpu_cores, memory_mib) {
+        Ok(config) => config,
+        Err(error) => return json_response(400, json!({ "message": error.to_string() })),
+    };
+
+    let mut state = match context.state.lock() {
+        Ok(state) => state,
+        Err(_) => {
+            return json_response(
+                500,
+                json!({
+                    "message": "资源配置状态不可用。"
+                }),
+            )
+        }
+    };
+    state.resource_config = config;
+
+    resource_config_response(config)
+}
+
+fn resource_config_response(config: ResourceConfig) -> HttpResponse {
+    json_response(
+        200,
+        json!({
+            "cpuCores": config.cpu_cores(),
+            "memoryMib": config.memory_mib()
+        }),
+    )
+}
+
+fn not_implemented(message: &str) -> HttpResponse {
+    json_response(501, json!({ "message": message }))
+}
+
+fn open_dir(path: &Path, label: &str) -> HttpResponse {
+    if !path.is_dir() {
+        return json_response(
+            404,
+            json!({
+                "message": format!("{label}不存在：{}", path.display())
+            }),
+        );
+    }
+
+    match Command::new("explorer").arg(path).spawn() {
+        Ok(_) => json_response(
+            200,
+            json!({
+                "message": format!("已打开{label}。")
+            }),
+        ),
+        Err(error) => json_response(
+            500,
+            json!({
+                "message": format!("无法打开{label}：{error}")
+            }),
+        ),
+    }
+}
+
+fn serve_static_file(path: &Path, content_type: &'static str) -> HttpResponse {
+    match fs::read(path) {
+        Ok(body) => HttpResponse {
+            status_code: 200,
+            reason: "OK",
+            content_type,
+            body,
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => json_response(
+            404,
+            json!({
+                "message": format!("内置 UI 文件不存在：{}", path.display())
+            }),
+        ),
+        Err(error) => json_response(
+            500,
+            json!({
+                "message": format!("读取内置 UI 文件失败：{error}")
+            }),
+        ),
+    }
+}
+
+fn json_response(status_code: u16, body: Value) -> HttpResponse {
+    let body = serde_json::to_vec(&body)
+        .unwrap_or_else(|_| "{\"message\":\"JSON 序列化失败。\"}".as_bytes().to_vec());
+
+    HttpResponse {
+        status_code,
+        reason: reason_phrase(status_code),
+        content_type: "application/json; charset=utf-8",
+        body,
+    }
+}
+
+fn reason_phrase(status_code: u16) -> &'static str {
+    match status_code {
+        200 => "OK",
+        400 => "Bad Request",
+        404 => "Not Found",
+        500 => "Internal Server Error",
+        501 => "Not Implemented",
+        _ => "OK",
+    }
+}
+
+#[derive(Debug)]
+struct HttpRequest {
+    method: String,
+    path: String,
+    body: Vec<u8>,
+}
+
+impl HttpRequest {
+    fn read_from(stream: &mut TcpStream) -> Result<Self, LocalApiError> {
+        let mut reader = BufReader::new(stream.try_clone().map_err(LocalApiError::ReadRequest)?);
+        let mut request_line = String::new();
+        reader
+            .read_line(&mut request_line)
+            .map_err(LocalApiError::ReadRequest)?;
+
+        let mut request_parts = request_line.split_whitespace();
+        let method = request_parts
+            .next()
+            .ok_or(LocalApiError::MalformedRequest)?
+            .to_string();
+        let target = request_parts
+            .next()
+            .ok_or(LocalApiError::MalformedRequest)?
+            .to_string();
+        let path = target.split('?').next().unwrap_or("/").to_string();
+
+        let mut content_length = 0usize;
+        loop {
+            let mut header = String::new();
+            reader
+                .read_line(&mut header)
+                .map_err(LocalApiError::ReadRequest)?;
+            let header = header.trim_end_matches(['\r', '\n']);
+            if header.is_empty() {
+                break;
+            }
+
+            if let Some(value) = header.strip_prefix("Content-Length:") {
+                content_length = value.trim().parse().unwrap_or(0);
+            }
+        }
+
+        let mut body = vec![0; content_length];
+        if content_length > 0 {
+            reader
+                .read_exact(&mut body)
+                .map_err(LocalApiError::ReadRequest)?;
+        }
+
+        Ok(Self { method, path, body })
+    }
+}
+
+#[derive(Debug)]
+struct HttpResponse {
+    status_code: u16,
+    reason: &'static str,
+    content_type: &'static str,
+    body: Vec<u8>,
+}
+
+impl HttpResponse {
+    fn write_to(self, stream: &mut TcpStream) -> std::io::Result<()> {
+        write!(
+            stream,
+            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n\r\n",
+            self.status_code,
+            self.reason,
+            self.content_type,
+            self.body.len()
+        )?;
+        stream.write_all(&self.body)?;
+        stream.flush()
+    }
+}
+
+/// 本地 API 失败原因。
+#[derive(Debug)]
+pub enum LocalApiError {
+    /// 本地端口绑定失败。
+    Bind(std::io::Error),
+    /// 无法读取系统分配的本地地址。
+    ReadLocalAddr(std::io::Error),
+    /// 请求读取失败。
+    ReadRequest(std::io::Error),
+    /// 请求行或头部格式不符合最小 HTTP 解析要求。
+    MalformedRequest,
+    /// 响应写回失败。
+    WriteResponse(std::io::Error),
+}
+
+impl fmt::Display for LocalApiError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Bind(error) => write!(formatter, "无法绑定本地 API 地址：{error}"),
+            Self::ReadLocalAddr(error) => write!(formatter, "无法读取本地 API 地址：{error}"),
+            Self::ReadRequest(error) => write!(formatter, "无法读取本地 API 请求：{error}"),
+            Self::MalformedRequest => write!(formatter, "本地 API 请求格式不正确"),
+            Self::WriteResponse(error) => write!(formatter, "无法写回本地 API 响应：{error}"),
+        }
+    }
+}
+
+impl Error for LocalApiError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Bind(error)
+            | Self::ReadLocalAddr(error)
+            | Self::ReadRequest(error)
+            | Self::WriteResponse(error) => Some(error),
+            Self::MalformedRequest => None,
+        }
+    }
+}

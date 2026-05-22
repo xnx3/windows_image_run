@@ -98,6 +98,21 @@ impl PortablePaths {
         self.join(["logs"])
     }
 
+    /// 内置 UI 首页。
+    pub fn ui_index(&self) -> PathBuf {
+        self.join(["apps", "ui", "index.html"])
+    }
+
+    /// 内置 UI 样式文件。
+    pub fn ui_styles(&self) -> PathBuf {
+        self.join(["apps", "ui", "styles", "app.css"])
+    }
+
+    /// 内置 UI 脚本文件。
+    pub fn ui_script(&self) -> PathBuf {
+        self.join(["apps", "ui", "scripts", "app.js"])
+    }
+
     fn join<const N: usize>(&self, segments: [&str; N]) -> PathBuf {
         let mut path = self.root.clone();
         for segment in segments {
@@ -173,6 +188,9 @@ mod tests {
         assert_eq!(paths.config_dir(), root.join(r"data\config"));
         assert_eq!(paths.state_dir(), root.join(r"data\state"));
         assert_eq!(paths.logs_dir(), root.join("logs"));
+        assert_eq!(paths.ui_index(), root.join(r"apps\ui\index.html"));
+        assert_eq!(paths.ui_styles(), root.join(r"apps\ui\styles\app.css"));
+        assert_eq!(paths.ui_script(), root.join(r"apps\ui\scripts\app.js"));
     }
 
     #[test]
