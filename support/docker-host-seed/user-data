@@ -50,6 +50,12 @@ write_files:
             download_file "$PACKAGE_BASE_URL/shared/$shared_file" "$SHARED_DIR/$shared_file"
           fi
         done
+      curl --fail --silent --show-error --location --retry 30 --retry-delay 2 "$PACKAGE_BASE_URL/__manifest/shared-dirs.txt" |
+        while IFS= read -r shared_dir; do
+          if [ -n "$shared_dir" ]; then
+            mkdir -p "$SHARED_DIR/$shared_dir"
+          fi
+        done
       chmod -R a+rwX "$SHARED_DIR"
 
       systemctl start docker

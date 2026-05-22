@@ -118,6 +118,10 @@ fn route_get(
             let manifest = list_recursive_files(&context.paths.shared_dir())?;
             write_text_response(stream, 200, "OK", &manifest)
         }
+        "/__manifest/shared-dirs.txt" => {
+            let manifest = list_recursive_dirs(&context.paths.shared_dir())?;
+            write_text_response(stream, 200, "OK", &manifest)
+        }
         "/compose/docker-compose.yml" => serve_file(stream, context.paths.compose_file()),
         _ if path.starts_with("/container-images/") => {
             let relative = sanitize_relative_path(path.trim_start_matches("/container-images/"))?;
@@ -156,6 +160,13 @@ fn list_recursive_files(directory: &Path) -> Result<String, PackageFileServerErr
     Ok(names.join("\n") + "\n")
 }
 
+fn list_recursive_dirs(directory: &Path) -> Result<String, PackageFileServerError> {
+    let mut names = Vec::new();
+    collect_recursive_dirs(directory, directory, &mut names)?;
+    names.sort();
+    Ok(names.join("\n") + "\n")
+}
+
 fn collect_recursive_files(
     root: &Path,
     directory: &Path,
@@ -173,6 +184,27 @@ fn collect_recursive_files(
             if let Some(name) = relative.to_str() {
                 names.push(name.replace('\\', "/"));
             }
+        }
+    }
+    Ok(())
+}
+
+fn collect_recursive_dirs(
+    root: &Path,
+    directory: &Path,
+    names: &mut Vec<String>,
+) -> Result<(), PackageFileServerError> {
+    for entry in fs::read_dir(directory).map_err(PackageFileServerError::ReadDirectory)? {
+        let entry = entry.map_err(PackageFileServerError::ReadDirectory)?;
+        let path = entry.path();
+        if path.is_dir() {
+            let relative = path
+                .strip_prefix(root)
+                .map_err(|_| PackageFileServerError::InvalidPath)?;
+            if let Some(name) = relative.to_str() {
+                names.push(name.replace('\\', "/"));
+            }
+            collect_recursive_dirs(root, &path, names)?;
         }
     }
     Ok(())
