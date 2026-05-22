@@ -1,5 +1,8 @@
 use crate::chromium_launcher::open_ui;
+use crate::overlay_image::ensure_overlay_image;
 use crate::portable_paths::PortablePaths;
+use crate::qemu_command::QemuCommand;
+use crate::qemu_runner::{QemuProcess, QemuProcessState};
 use crate::resource_config::ResourceConfig;
 use crate::startup_diagnostics::run_startup_diagnostics;
 use serde_json::{json, Value};
@@ -23,6 +26,7 @@ const LOOPBACK_BIND_ADDR: &str = "127.0.0.1:0";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RuntimeState {
     Stopped,
+    Running,
     Failed,
 }
 
@@ -34,6 +38,7 @@ enum RuntimeState {
 struct ApiState {
     runtime_state: RuntimeState,
     resource_config: ResourceConfig,
+    qemu_process: Option<QemuProcess>,
 }
 
 /// 启动本地 API 服务并阻塞当前线程。
@@ -47,6 +52,7 @@ pub fn run(paths: PortablePaths) -> Result<(), LocalApiError> {
         state: Mutex::new(ApiState {
             runtime_state: RuntimeState::Stopped,
             resource_config: ResourceConfig::default(),
+            qemu_process: None,
         }),
     });
 
@@ -99,7 +105,7 @@ fn route_request(request: HttpRequest, context: &ApiContext) -> HttpResponse {
         ("GET", "/api/resource-config") => get_resource_config(context),
         ("PUT", "/api/resource-config") => save_resource_config(&request.body, context),
         ("POST", "/api/start") => start_qemu(context),
-        ("POST", "/api/stop") => not_implemented("QEMU 停止尚未接入。"),
+        ("POST", "/api/stop") => stop_qemu(context),
         ("POST", "/api/open-logs-dir") => open_dir(&context.paths.logs_dir(), "日志目录"),
         ("POST", "/api/open-shared-dir") => open_dir(&context.paths.shared_dir(), "共享目录"),
         _ => json_response(
@@ -113,12 +119,13 @@ fn route_request(request: HttpRequest, context: &ApiContext) -> HttpResponse {
 
 fn get_status(context: &ApiContext) -> HttpResponse {
     let state = match context.state.lock() {
-        Ok(state) => state.runtime_state,
+        Ok(mut state) => refresh_runtime_state(&mut state),
         Err(_) => RuntimeState::Failed,
     };
 
     let (state_code, label, message) = match state {
         RuntimeState::Stopped => ("stopped", "已停止", "启动器已就绪，QEMU 尚未启动。"),
+        RuntimeState::Running => ("running", "运行中", "QEMU 进程正在运行。"),
         RuntimeState::Failed => ("failed", "失败", "启动器状态锁已损坏，请查看日志。"),
     };
 
@@ -208,7 +215,17 @@ fn resource_config_response(config: ResourceConfig) -> HttpResponse {
 
 fn start_qemu(context: &ApiContext) -> HttpResponse {
     let resource_config = match context.state.lock() {
-        Ok(state) => state.resource_config,
+        Ok(mut state) => {
+            if refresh_runtime_state(&mut state) == RuntimeState::Running {
+                return json_response(
+                    409,
+                    json!({
+                        "message": "QEMU 已在运行中，请勿重复启动。"
+                    }),
+                );
+            }
+            state.resource_config
+        }
         Err(_) => {
             return json_response(
                 500,
@@ -242,16 +259,118 @@ fn start_qemu(context: &ApiContext) -> HttpResponse {
         );
     }
 
+    if let Err(error) = ensure_overlay_image(&context.paths) {
+        return json_response(
+            500,
+            json!({
+                "message": format!("无法准备用户 overlay：{error}")
+            }),
+        );
+    }
+
+    let command = QemuCommand::build(&context.paths, resource_config);
+    let process = match QemuProcess::start(&command) {
+        Ok(process) => process,
+        Err(error) => {
+            return json_response(
+                500,
+                json!({
+                    "message": error.to_string()
+                }),
+            )
+        }
+    };
+
+    match context.state.lock() {
+        Ok(mut state) => {
+            state.qemu_process = Some(process);
+            state.runtime_state = RuntimeState::Running;
+        }
+        Err(_) => {
+            return json_response(
+                500,
+                json!({
+                    "message": "QEMU 已启动，但启动器状态不可用。"
+                }),
+            )
+        }
+    }
+
     json_response(
-        501,
+        200,
         json!({
-            "message": "启动前诊断已通过，但 QEMU 进程启动尚未接入。"
+            "message": "QEMU 已启动。"
         }),
     )
 }
 
-fn not_implemented(message: &str) -> HttpResponse {
-    json_response(501, json!({ "message": message }))
+fn stop_qemu(context: &ApiContext) -> HttpResponse {
+    let mut state = match context.state.lock() {
+        Ok(state) => state,
+        Err(_) => {
+            return json_response(
+                500,
+                json!({
+                    "message": "启动器状态不可用，无法停止 QEMU。"
+                }),
+            )
+        }
+    };
+
+    let Some(mut process) = state.qemu_process.take() else {
+        state.runtime_state = RuntimeState::Stopped;
+        return json_response(
+            200,
+            json!({
+                "message": "QEMU 未运行。"
+            }),
+        );
+    };
+
+    if let Err(error) = process.stop_forcefully() {
+        state.runtime_state = RuntimeState::Failed;
+        return json_response(
+            500,
+            json!({
+                "message": error.to_string()
+            }),
+        );
+    }
+
+    state.runtime_state = RuntimeState::Stopped;
+    json_response(
+        200,
+        json!({
+            "message": "QEMU 已停止。"
+        }),
+    )
+}
+
+fn refresh_runtime_state(state: &mut ApiState) -> RuntimeState {
+    let Some(process) = state.qemu_process.as_mut() else {
+        state.runtime_state = RuntimeState::Stopped;
+        return state.runtime_state;
+    };
+
+    match process.poll() {
+        Ok(QemuProcessState::Running) => {
+            state.runtime_state = RuntimeState::Running;
+        }
+        Ok(QemuProcessState::Exited(status)) => {
+            state.qemu_process = None;
+            state.runtime_state = if status.success() {
+                RuntimeState::Stopped
+            } else {
+                RuntimeState::Failed
+            };
+        }
+        Err(_) => {
+            state.qemu_process = None;
+            state.runtime_state = RuntimeState::Failed;
+        }
+    }
+
+    state.runtime_state
 }
 
 fn open_dir(path: &Path, label: &str) -> HttpResponse {
@@ -319,6 +438,7 @@ fn reason_phrase(status_code: u16) -> &'static str {
     match status_code {
         200 => "OK",
         400 => "Bad Request",
+        409 => "Conflict",
         404 => "Not Found",
         500 => "Internal Server Error",
         501 => "Not Implemented",

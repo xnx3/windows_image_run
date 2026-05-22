@@ -7,6 +7,7 @@ pub mod local_api;
 pub mod overlay_image;
 pub mod portable_paths;
 pub mod qemu_command;
+pub mod qemu_runner;
 pub mod resource_config;
 pub mod startup_diagnostics;
 
