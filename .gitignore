@@ -1,0 +1,33 @@
+# Rust 构建产物只由本机生成，不能进入源码历史。
+/target/
+
+# 随包运行时体积很大，版本需要在发布材料中记录，不直接提交到源码仓库。
+/runtime/chromium/*
+!/runtime/chromium/.gitkeep
+/runtime/qemu/*
+!/runtime/qemu/.gitkeep
+/runtime/firmware/*
+!/runtime/firmware/.gitkeep
+
+# 镜像和 overlay 属于发布物或用户数据，避免误提交大文件和个人状态。
+/images/base/*
+!/images/base/.gitkeep
+/images/overlay/*
+!/images/overlay/.gitkeep
+
+# 配置、状态、日志和共享目录都在运行时产生，只保留目录占位。
+/data/config/*
+!/data/config/.gitkeep
+/data/state/*
+!/data/state/.gitkeep
+/logs/*
+!/logs/.gitkeep
+/shared/*
+!/shared/.gitkeep
+
+# 常见本机工具文件不参与项目交付。
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
