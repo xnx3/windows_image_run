@@ -1,30 +1,31 @@
-# Windows 一键运行 Ubuntu 24 桌面环境计划
+# Windows 一键运行 Docker 化 Web 服务计划
 
 ## 1. 目标
 
-本项目第一阶段做一个面向普通 Windows 用户的便携式启动器。用户解压压缩包后双击启动器，通过内置 HTML UI 点击启动，即可运行随包预置的 Ubuntu 24 完整 Linux 桌面环境。
+本项目第一阶段做一个面向普通 Windows 用户的便携式启动器。用户解压压缩包后双击启动器，通过内置 HTML UI 点击启动，即可运行随包预置的 Linux Docker Host，并由这个 Docker Host 自动启动便携包内的 Docker 镜像和 `docker-compose.yml`。
 
 第一阶段只追求最小可运行闭环：
 
 - Windows 端提供启动器、内置 HTML UI、状态显示、日志和受限控制 API。
-- Linux 桌面由独立 QEMU 窗口显示，HTML UI 只负责控制和状态，不把桌面嵌入 HTML。
+- 启动器通过 QEMU 启动随包预置的最小 Linux Docker Host。
+- Docker Host 内部自动加载便携包内固定目录的 Docker 镜像 tar，并执行固定 `docker-compose.yml`。
+- 业务形态先按普通 Web 服务处理，不做 Linux 桌面、VNC、noVNC 或远程桌面。
 - 发布形态优先做便携压缩包，不优先做安装包。
 - 便携包内置 Chromium 运行环境，不依赖用户系统已安装 WebView2 才能打开 UI。
-- 随包预置可启动 Ubuntu 24 桌面镜像。
-- 基础镜像只读，用户数据写入 overlay。
-- 支持联网、固定 `shared` 目录可读写共享、CPU/内存手动配置。
-- 同一便携包禁止多实例运行，避免 QEMU、overlay 和共享目录并发冲突。
+- Docker Host 基础镜像只读，运行状态写入 overlay。
+- 支持固定 `shared` 目录共享、固定 `compose` 目录、固定 `container-images` 目录、CPU/内存手动配置。
+- 同一便携包禁止多实例运行，避免 QEMU、overlay、Docker 数据和共享目录并发冲突。
 
 ## 2. 第一阶段原则
 
 - 可运行闭环优先，先保证解压、双击、启动、停止、看状态、看日志。
+- 用户只需要按约定放入 Docker 镜像 tar 和 `docker-compose.yml`，不需要进入 QEMU 虚拟机内部操作。
 - 普通用户权限运行，不默认要求管理员权限。
 - 便携包目录移动或重命名后必须继续可用。
-- 用户数据跟随便携包目录保存。
 - 所有运行时路径都从便携包根目录相对解析，禁止写死绝对路径。
 - UI 只能调用后端白名单 API。
 - UI 不允许传入任意 QEMU 参数、任意系统命令或任意主机路径。
-- 后端只暴露便携包内固定 `shared` 目录给 Linux 环境。
+- 后端只暴露便携包内固定目录给 Docker Host。
 - 后端负责所有参数校验和系统操作。
 - 不自动添加 Defender 或其他杀软排除项。
 - 不做加壳、反调试、内存加载 DLL、自解密等高误报行为。
@@ -41,22 +42,42 @@
 - 便携包体积不设硬性上限，优先完成可运行闭环。
 - 不写系统目录。
 - 不修改系统注册表。
-- 不要求用户安装额外运行时才能打开 UI。
+- 不要求用户安装 Docker Desktop、WSL、Hyper-V 或额外运行时。
 
-### 3.2 Linux 环境
+### 3.2 Linux Docker Host
 
-- 默认发行版：Ubuntu 24。
-- 环境形态：完整 Linux 桌面环境。
-- 镜像交付：随便携包预置可启动镜像。
-- 桌面显示：独立 QEMU 桌面窗口。
-- HTML UI 不嵌入 Linux 桌面，只显示控制、状态、日志入口和错误提示。
+- 基础镜像：随包预置可启动的 Linux Docker Host qcow2。
+- 文件位置：`images/base/docker-host.qcow2`。
+- 基础镜像职责：启动 Linux、启动 Docker Engine、自动加载容器镜像、自动执行 docker compose。
 - 默认使用 QEMU TCG，避免依赖 BIOS 虚拟化开关和管理员权限。
 - 使用 user-mode network。
 - 基础镜像只读。
-- 用户数据与基础镜像分离，写入 overlay。
-- Linux 环境只能读写访问便携包内固定 `shared` 目录。
+- 运行状态写入 `images/overlay/user.qcow2`。
+- Docker Host 只能访问便携包内固定暴露目录。
 
-### 3.3 UI 与后端 API
+### 3.3 用户提供的业务文件
+
+用户只需要按约定放文件，不需要进入 Docker Host：
+
+```text
+compose/
+  docker-compose.yml
+container-images/
+  *.tar
+shared/
+```
+
+约定：
+
+- `compose/docker-compose.yml` 是唯一 compose 文件入口。
+- `container-images/*.tar` 是用户用 `docker save` 导出的镜像 tar。
+- Docker Host 启动后负责加载 `container-images/*.tar`。
+- Docker Host 加载完成后执行 `docker compose -f compose/docker-compose.yml up`。
+- `shared/` 是业务容器需要和 Windows 共享文件时使用的固定目录。
+
+第一阶段不支持 UI 选择任意 compose 文件、任意镜像目录或任意主机路径。
+
+### 3.4 UI 与后端 API
 
 第一阶段只做内置 HTML UI，不开放正式自定义 UI。
 
@@ -82,7 +103,7 @@
 
 不开放 custom-ui、manifest、远程脚本、任意路径、任意命令或任意 QEMU 参数能力。
 
-### 3.4 QEMU 参数边界
+### 3.5 QEMU 参数边界
 
 第一阶段 QEMU 参数必须由后端生成，并保持受控：
 
@@ -90,26 +111,28 @@
 - CPU 核心数来自用户配置，但必须校验范围。
 - 内存大小来自用户配置，但必须校验范围。
 - 使用 user-mode network。
-- 使用只读基础镜像和可写 overlay。
-- 固定共享目录为便携包内 `shared`。
+- 使用只读 Docker Host 基础镜像和可写 overlay。
+- 固定暴露 `compose/`、`container-images/` 和 `shared/` 给 Docker Host。
 
 第一阶段不开放显示分辨率、磁盘、网络、共享路径或任意 QEMU 参数配置。
 
-### 3.5 数据边界
+### 3.6 数据边界
 
-- 基础镜像放在 `images/base/`。
+- Docker Host 基础镜像放在 `images/base/`。
 - 用户 overlay 放在 `images/overlay/`。
+- Docker 镜像 tar 放在 `container-images/`。
+- compose 文件放在 `compose/`。
 - 日志放在 `logs/`。
 - 配置和状态放在 `data/`。
 - 共享目录固定为 `shared/`。
 - UI 不提供打开 `data/` 目录的入口，避免普通用户误改内部配置或状态。
 
-### 3.6 进程与故障策略
+### 3.7 进程与故障策略
 
 - 禁止同一便携包多实例运行。
 - 启动前必须获取单实例锁。
 - 异常退出后锁必须可恢复，不长期阻塞用户。
-- 停止时先优雅关机，超时后强制终止 QEMU 进程。
+- 停止时先走 QEMU runner 的停止流程，当前以强制终止作为可靠底线。
 - QEMU 崩溃后仅提示失败并保留日志，不自动重启。
 - 再次启动必须由用户主动触发。
 
@@ -117,8 +140,10 @@
 
 - 不做 Win7/Win8/32 位 Windows 兼容。
 - 不优先做安装包。
+- 不要求用户安装 Docker Desktop。
+- 不调用用户系统 Docker。
+- 不做 Linux 桌面、VNC、noVNC 或远程桌面。
 - 不做正式自定义 UI 扩展体系。
-- 不把 Linux 桌面嵌入 HTML UI。
 - 不开放任意 QEMU 参数。
 - 不允许 UI 传任意主机路径。
 - 不允许 UI 传任意系统命令。
@@ -127,14 +152,13 @@
 - 不做 overlay 备份。
 - 不做 overlay 恢复。
 - 不做重置环境按钮。
-- 不做替换基础镜像升级。
+- 不做替换 Docker Host 基础镜像升级。
 - 不做 WHPX 硬件加速开关。
 - 不自动添加 Defender 或其他杀软排除项。
 - 不修改杀软配置。
 - 不写系统目录。
 - 不修改系统注册表。
 - 不默认要求管理员权限。
-- 不做加壳、反调试、内存加载 DLL 等高误报行为。
 
 ## 5. 第一阶段仓库结构
 
@@ -143,19 +167,19 @@ windows_image_run/
   apps/
     launcher/
     ui/
-  crates/
-    app_api/
-    diagnostics/
-    qemu_runner/
   runtime/
     chromium/
     qemu/
     firmware/
   images/
     base/
-      ubuntu-24-desktop.qcow2
+      docker-host.qcow2
     overlay/
       user.qcow2
+  compose/
+    docker-compose.yml
+  container-images/
+    *.tar
   shared/
   data/
     config/
@@ -163,179 +187,51 @@ windows_image_run/
   logs/
   docs/
     requirements_zh.md
+    docker_host_contract_zh.md
 ```
 
 说明：
 
-- `runtime/`、`images/`、`shared/`、`data/`、`logs/` 都必须按便携包根目录相对路径解析。
+- `runtime/`、`images/`、`compose/`、`container-images/`、`shared/`、`data/`、`logs/` 都必须按便携包根目录相对路径解析。
 - 第一阶段不创建 `backups/` 作为用户功能目录，避免提前引入备份/恢复语义。
 - `LICENSES/`、`NOTICE`、`SOURCE-OFFER` 和发布检查清单放到公开发布前再补，不进入第一阶段最小骨架。
 
 ## 6. 执行步骤
 
-### 步骤 1：固化需求文档
+1. 固化 Docker Host 方案需求文档。
+2. 建立最小目录骨架。
+3. 实现便携包相对路径解析和单实例锁。
+4. 跑通内置 Chromium 打开 HTML UI。
+5. 跑通 HTML 按钮调用后端启动 QEMU。
+6. 接入 Docker Host 基础镜像、overlay、固定 compose/container-images/shared 目录。
+7. 补齐诊断、停止、崩溃处理、日志和第一阶段测试矩阵。
 
-新建或更新 `docs/requirements_zh.md`，冻结第一阶段边界：
+拿到 QEMU、qemu-img、Docker Host 基础镜像、Docker 镜像 tar 和 `docker-compose.yml` 后，可以先运行：
 
-- 已确认 MVP 范围。
-- 明确不做范围。
-- 验收标准。
-- 风险约束。
-- 后续阶段边界。
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/check-runtime-layout.ps1
+```
 
-文档必须明确第一阶段不做自定义 UI、不优先安装包、不支持 Win7/Win8/32 位、不嵌入 Linux 桌面到 HTML UI、不开放任意 QEMU 参数、不允许 UI 传任意主机路径、不做备份/恢复/重置/基础镜像升级。
-
-### 步骤 2：建立最小项目骨架
-
-创建当前阶段必要目录和最小代码骨架：
-
-- Rust 启动器。
-- 内置 HTML UI。
-- 受限后端 API。
-- `runtime/chromium`。
-- `runtime/qemu`。
-- `runtime/firmware`。
-- `images/base`。
-- `images/overlay`。
-- `data/config`。
-- `data/state`。
-- `shared`。
-- `logs`。
-- `docs`。
-
-所有运行时路径都必须从便携包根目录相对解析。
-
-### 步骤 3：实现便携路径和单实例锁
-
-启动器启动时先解析便携包根目录，再检查同一便携包实例是否已运行。
-
-验收要求：
-
-- 移动或重命名便携包目录后仍能正常解析路径。
-- 重复双击同一便携包不会启动第二个 QEMU 实例。
-- UI 显示明确中文提示。
-- 异常退出后锁可恢复。
-
-### 步骤 4：跑通内置 UI
-
-实现：
-
-- 启动器加载内置 Chromium。
-- Chromium 打开内置 HTML UI。
-- UI 调用后端白名单 API。
-- 状态回传 UI。
-- 写入启动器日志和错误日志。
-
-此阶段只实现 UI 外壳、状态查询、日志入口和 CPU/内存配置入口。
-
-### 步骤 5：跑通 QEMU 启动闭环
-
-实现：
-
-- 后端生成受控 QEMU 参数。
-- 后端启动 QEMU 独立桌面窗口。
-- 默认使用 TCG。
-- CPU/内存配置由后端校验。
-- 用户可停止 QEMU 进程。
-- 停止流程先优雅关机，超时后强制终止。
-- QEMU 异常退出后状态置为失败并保留日志。
-
-### 步骤 6：接入 Ubuntu 24 桌面镜像和 overlay
-
-接入随包预置的 Ubuntu 24 完整桌面镜像。
-
-要求：
-
-- 基础镜像随便携包预置。
-- 基础镜像保持只读。
-- overlay 跟随便携包目录保存。
-- overlay 不存在时由后端基于基础镜像创建新 overlay。
-- 镜像来源、版本和再分发说明记录到文档。
-
-### 步骤 7：接入联网和固定共享目录
-
-实现 Linux 环境联网，并只暴露便携包内固定 `shared` 目录。
-
-要求：
-
-- `shared` 可读写。
-- 后端不接受 UI 传入任意共享路径。
-- 后端不接受 UI 传入任意系统命令。
-- 后端不接受 UI 传入任意 QEMU 参数。
-
-### 步骤 8：增加启动前诊断
-
-启动 QEMU 前检查：
-
-- Windows 版本。
-- CPU 架构。
-- 可用内存。
-- 磁盘空间。
-- 便携包目录可写性。
-- 相对路径解析。
-- 单实例锁。
-- Chromium 运行环境。
-- QEMU 文件完整性。
-- 镜像完整性。
-- overlay 可用性。
-- `shared` 目录可读写性。
-- CPU/内存配置合法性。
-- 如后端使用本地 HTTP API，检查绑定地址和端口可用性。
-
-失败时必须返回中文原因、下一步处理建议，并写入日志。
-
-### 步骤 9：准备本地 MVP 验收
-
-补齐测试矩阵中的第一阶段项目，确认本地可运行闭环稳定后，再进入公开发布准备。
-
-### 步骤 10：公开发布前准备
-
-公开发布前固定并记录：
-
-- Rust 工具链版本。
-- Chromium 版本。
-- QEMU 版本。
-- 镜像构建工具版本。
-- Ubuntu 镜像来源和版本。
-
-公开发布物必须包含：
-
-- `LICENSES/`
-- `NOTICE`
-- `SOURCE-OFFER`
-- QEMU 精确版本。
-- QEMU 构建配置。
-- QEMU 源码获取方式。
-- Ubuntu 镜像来源和再分发说明。
-- Chromium 信息。
-- 标准代码签名说明。
-
-公开发布前完成标准代码签名，并保留中文排查指引。
-
-发布包必须使用相对路径组织，移动目录后配置不得失效。
+该脚本只检查文件位置和 qcow2 基础格式，不会修改运行时目录。
 
 ## 7. 第一阶段验收标准
 
-第一阶段完成时必须满足：
-
 - 双击便携包内启动器后能通过内置 Chromium 打开内置 HTML UI。
 - UI 显示启动中、运行中、失败、已停止等状态。
-- 点击启动后能启动随包预置的 Ubuntu 24 完整 Linux 桌面环境，并以独立 QEMU 窗口显示。
+- 点击启动后能启动随包预置的 Docker Host。
+- Docker Host 自动加载 `container-images/*.tar`。
+- Docker Host 自动执行 `compose/docker-compose.yml`。
+- 用户不需要进入 QEMU 镜像内部操作。
+- Web 服务可通过约定端口访问。
 - 用户可点击停止。
-- 停止时先执行优雅关机；超时后 QEMU 进程能被强制终止，并记录日志。
 - QEMU 崩溃后 UI 显示失败状态并保留日志，不自动重启。
 - 重复双击同一便携包不会启动第二个 QEMU 实例，并显示明确中文提示。
-- Linux 环境可联网。
-- Linux 环境可读写访问便携包内固定 `shared` 目录。
-- Linux 环境不能访问任意主机路径。
 - 用户可输入 CPU 核心数和内存大小。
 - 非法 CPU/内存配置会被后端拒绝并显示中文错误。
-- QEMU 文件缺失、镜像损坏、Chromium 缺失或损坏、共享目录不可用、overlay 占用时，UI 显示中文错误并写入日志。
-- 如后端使用本地 HTTP API，端口占用时 UI 显示中文错误并写入日志。
-- 用户 overlay 与基础镜像分离。
-- 基础镜像保持只读。
+- QEMU 文件缺失、Docker Host 镜像损坏、compose 缺失、容器镜像缺失、Chromium 缺失或损坏、共享目录不可用、overlay 占用时，UI 显示中文错误并写入日志。
+- Docker Host 基础镜像保持只读。
 - overlay 跟随便携包目录保存。
-- 便携包目录移动或重命名后，启动、镜像、overlay、日志和共享目录仍可正常工作。
+- 便携包目录移动或重命名后，启动、Docker Host 镜像、overlay、compose、container-images、日志和共享目录仍可正常工作。
 - 中文路径和空格路径下能正常工作。
 - 程序不写系统目录、不修改系统注册表、不默认要求管理员权限。
 
@@ -350,10 +246,11 @@ windows_image_run/
 - 空格路径。
 - 便携包目录移动或重命名。
 - 便携包目录可写和不可写。
-- 无网络。
 - Chromium 运行环境缺失或损坏。
 - QEMU 文件缺失。
-- 镜像缺失或损坏。
+- Docker Host 镜像缺失或损坏。
+- `compose/docker-compose.yml` 缺失。
+- `container-images/` 没有镜像 tar。
 - overlay 缺失、损坏或占用。
 - `shared` 目录异常。
 - 低内存。
@@ -365,16 +262,15 @@ windows_image_run/
 
 ## 9. 风险点
 
-### R1：完整桌面镜像体积和性能压力
+### R1：Docker Host 镜像维护
 
-完整 Ubuntu 24 桌面环境会显著增加镜像大小、启动时间和 QEMU TCG 性能压力。
+Docker Host qcow2 需要预装 Docker Engine、compose 能力和自动启动脚本。它比完整桌面镜像轻，但仍然是需要维护的基础虚拟机镜像。
 
 应对：
 
-- 第一阶段不设置体积硬上限，先完成闭环。
-- 启动过程显示明确状态。
-- 镜像内减少无关服务。
-- WHPX 硬件加速放到后续版本。
+- Docker Host 只做运行底座，不放业务逻辑。
+- 业务逻辑继续由 Docker 镜像 tar 和 compose 文件提供。
+- Docker Host 启动脚本只读取固定目录。
 
 ### R2：内置 Chromium 增加包体积
 
@@ -396,15 +292,15 @@ windows_image_run/
 - 后端拒绝任意主机路径输入。
 - UI 不暴露任意路径选择。
 
-### R4：CPU/内存手动配置带来错误输入
+### R4：Docker 镜像和 compose 兼容性
 
-用户输入不合理资源配置可能导致启动失败或系统卡顿。
+用户提供的 Docker 镜像和 compose 文件可能依赖特定端口、环境变量、卷或网络行为。
 
 应对：
 
-- 后端做范围校验。
-- 启动前做资源诊断。
-- 非法配置用中文提示修复建议。
+- 第一阶段只支持固定 compose 文件。
+- Docker Host 内的启动脚本负责输出 compose 日志。
+- Web 服务端口约定写入 compose 文档。
 
 ### R5：便携目录移动导致路径失效
 
@@ -418,7 +314,7 @@ windows_image_run/
 
 ### R6：多实例导致数据损坏
 
-多个 QEMU 同时使用同一 overlay 或共享目录可能造成数据损坏。
+多个 QEMU 同时使用同一 overlay、Docker 数据或共享目录可能造成数据损坏。
 
 应对：
 
@@ -439,49 +335,26 @@ QEMU、启动器和内置浏览器可能被安全软件拦截。
 
 ### R8：开源和镜像合规
 
-QEMU、Ubuntu 镜像、Chromium 和相关组件涉及许可证、源码提供、商标和再分发义务。
+QEMU、Linux Docker Host、Docker Engine、Chromium 和业务镜像涉及许可证、源码提供、商标和再分发义务。
 
 应对：
 
 - 公开发布物包含许可证和源码获取说明。
 - 记录精确版本、来源和构建配置。
 - 主程序与 QEMU 保持进程边界。
-- 不在界面和宣传中不当突出第三方发行版商标。
+- 业务镜像来源和许可由发布说明记录。
 
 ## 10. 后续版本再做
-
-这些能力不进入第一阶段 MVP：
 
 - overlay 备份。
 - overlay 恢复。
 - 重置环境。
-- 替换基础镜像升级。
+- 替换 Docker Host 基础镜像升级。
 - 多版本备份。
 - WHPX 硬件加速检测和开关。
 - 安装包模式。
 - 系统 WebView2 模式。
 - 正式自定义 UI 扩展体系。
-- 显示分辨率配置。
-- 磁盘大小配置。
-- 网络模式配置。
-- 共享路径配置。
-
-## 11. 下一步
-
-按下面顺序开始开发：
-
-1. 写入 `docs/requirements_zh.md`，冻结第一阶段 MVP 边界。
-2. 创建 Rust 启动器、内置 HTML UI、runtime、images、data、shared、logs、docs 目录。
-3. 实现便携包相对路径解析和单实例锁。
-4. 跑通内置 Chromium 打开 HTML UI。
-5. 跑通 HTML 按钮调用后端启动 QEMU 独立桌面窗口。
-6. 接入 Ubuntu 24 桌面镜像、overlay、联网和固定 `shared` 目录。
-7. 补齐诊断、停止、崩溃处理、日志和第一阶段测试矩阵。
-
-拿到 QEMU、qemu-img 和基础镜像后，可以先运行：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/check-runtime-layout.ps1
-```
-
-该脚本只检查文件位置和 qcow2 基础格式，不会修改运行时目录。
+- Linux 桌面、VNC、noVNC 或远程桌面。
+- 任意 compose 文件选择。
+- 任意镜像目录选择。
