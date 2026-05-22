@@ -26,9 +26,7 @@ impl QemuCommand {
     /// 根据便携路径和资源配置生成第一阶段 QEMU 命令。
     pub fn build(paths: &PortablePaths, resource_config: ResourceConfig) -> Self {
         let overlay_image = paths.overlay_image();
-        let compose_dir = paths.compose_dir();
-        let container_images_dir = paths.container_images_dir();
-        let shared_dir = paths.shared_dir();
+        let portable_root = paths.root();
 
         let args = vec![
             "-machine".to_string(),
@@ -38,28 +36,16 @@ impl QemuCommand {
             "-m".to_string(),
             resource_config.memory_mib().to_string(),
             "-netdev".to_string(),
-            format!("user,id=net0,hostfwd=tcp:127.0.0.1:{HOST_WEB_PORT}-:{GUEST_WEB_PORT}"),
+            format!(
+                "user,id=net0,smb={},hostfwd=tcp:127.0.0.1:{HOST_WEB_PORT}-:{GUEST_WEB_PORT}",
+                portable_root.display()
+            ),
             "-device".to_string(),
             "virtio-net-pci,netdev=net0".to_string(),
             "-drive".to_string(),
             format!(
                 "file={},if=virtio,format=qcow2,cache=writeback",
                 overlay_image.display()
-            ),
-            "-virtfs".to_string(),
-            format!(
-                "local,path={},mount_tag=compose,security_model=none,id=compose0",
-                compose_dir.display()
-            ),
-            "-virtfs".to_string(),
-            format!(
-                "local,path={},mount_tag=container_images,security_model=none,id=container_images0",
-                container_images_dir.display()
-            ),
-            "-virtfs".to_string(),
-            format!(
-                "local,path={},mount_tag=shared,security_model=none,id=shared0",
-                shared_dir.display()
             ),
         ];
 
@@ -106,7 +92,8 @@ mod tests {
         assert!(command.args().contains(&"-m".to_string()));
         assert!(command.args().contains(&"8192".to_string()));
         assert!(command.args().contains(&format!(
-            "user,id=net0,hostfwd=tcp:127.0.0.1:{HOST_WEB_PORT}-:{GUEST_WEB_PORT}"
+            "user,id=net0,smb={},hostfwd=tcp:127.0.0.1:{HOST_WEB_PORT}-:{GUEST_WEB_PORT}",
+            root.display()
         )));
         assert!(command
             .args()
@@ -116,18 +103,7 @@ mod tests {
             .args()
             .iter()
             .any(|arg| arg.contains(r"images\base\docker-host.qcow2")));
-        assert!(command
-            .args()
-            .iter()
-            .any(|arg| arg.contains("mount_tag=compose")));
-        assert!(command
-            .args()
-            .iter()
-            .any(|arg| arg.contains("mount_tag=container_images")));
-        assert!(command
-            .args()
-            .iter()
-            .any(|arg| arg.contains("mount_tag=shared")));
+        assert!(!command.args().contains(&"-virtfs".to_string()));
         assert!(command.args().iter().all(|arg| !arg.contains("..")));
     }
 }
