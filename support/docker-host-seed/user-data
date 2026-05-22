@@ -138,6 +138,9 @@ write_files:
 runcmd:
   - growpart /dev/vda 1 || true
   - resize2fs /dev/vda1 || true
+  - systemctl set-default multi-user.target
+  - systemctl disable --now snapd.service snapd.socket snapd.seeded.service lxd-installer.socket udisks2.service multipathd.service apt-daily.timer apt-daily-upgrade.timer man-db.timer fwupd-refresh.timer update-notifier-download.timer update-notifier-motd.timer || true
+  - systemctl mask snapd.service snapd.socket snapd.seeded.service lxd-installer.socket udisks2.service multipathd.service || true
   - systemctl enable docker
   - systemctl enable windows-image-run-export.service
   - systemctl enable windows-image-run.service

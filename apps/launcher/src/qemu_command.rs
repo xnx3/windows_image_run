@@ -34,6 +34,8 @@ impl QemuCommand {
         let args = vec![
             "-machine".to_string(),
             "accel=tcg".to_string(),
+            "-cpu".to_string(),
+            "max".to_string(),
             "-smp".to_string(),
             resource_config.cpu_cores().to_string(),
             "-m".to_string(),
@@ -44,6 +46,8 @@ impl QemuCommand {
             ),
             "-device".to_string(),
             "virtio-net-pci,netdev=net0".to_string(),
+            "-device".to_string(),
+            "virtio-rng-pci".to_string(),
             "-drive".to_string(),
             format!(
                 "file={},if=virtio,format=qcow2,cache=writeback",
@@ -95,6 +99,8 @@ mod tests {
         );
         assert!(command.args().contains(&"-machine".to_string()));
         assert!(command.args().contains(&"accel=tcg".to_string()));
+        assert!(command.args().contains(&"-cpu".to_string()));
+        assert!(command.args().contains(&"max".to_string()));
         assert!(command.args().contains(&"-smp".to_string()));
         assert!(command.args().contains(&"4".to_string()));
         assert!(command.args().contains(&"-m".to_string()));
@@ -114,6 +120,7 @@ mod tests {
             .args()
             .iter()
             .any(|arg| arg.contains(r"logs\qemu-serial.log")));
+        assert!(command.args().contains(&"virtio-rng-pci".to_string()));
         assert!(command.args().contains(&"-display".to_string()));
         assert!(command.args().contains(&"none".to_string()));
         assert!(!command.args().contains(&"-virtfs".to_string()));
