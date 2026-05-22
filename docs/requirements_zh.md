@@ -33,7 +33,7 @@
 
 - Windows 10 21H2+ x64。
 - Windows 11 x64。
-- Ubuntu 24 完整桌面镜像。
+- Ubuntu 24 完整桌面 qcow2 虚拟机磁盘镜像。
 - QEMU 独立窗口显示 Linux 桌面。
 - QEMU 默认使用 TCG。
 - user-mode network。
@@ -107,6 +107,7 @@ UI 不提供以下入口：
 - Chromium 文件是否存在。
 - QEMU 文件是否存在。
 - 基础镜像是否存在。
+- 基础镜像必须是 QEMU 可启动的 qcow2 虚拟机磁盘，不接受 Docker 镜像或 docker-compose 服务镜像。
 - overlay 是否可用。
 - `shared` 目录是否可读写。
 - CPU/内存配置是否合法。
