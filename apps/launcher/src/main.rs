@@ -4,6 +4,7 @@ pub mod bootstrap;
 pub mod chromium_launcher;
 pub mod instance_lock;
 pub mod local_api;
+pub mod overlay_image;
 pub mod portable_paths;
 pub mod qemu_command;
 pub mod resource_config;

@@ -3,6 +3,7 @@ use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use crate::overlay_image::QEMU_IMG_EXECUTABLE_NAME;
 use crate::qemu_command::QEMU_EXECUTABLE_NAME;
 
 /// 便携包内所有运行时路径的唯一解析入口。
@@ -63,6 +64,11 @@ impl PortablePaths {
     /// 第一阶段固定 QEMU 可执行文件路径。
     pub fn qemu_executable(&self) -> PathBuf {
         self.qemu_dir().join(QEMU_EXECUTABLE_NAME)
+    }
+
+    /// 第一阶段固定 qemu-img 可执行文件路径。
+    pub fn qemu_img_executable(&self) -> PathBuf {
+        self.qemu_dir().join(QEMU_IMG_EXECUTABLE_NAME)
     }
 
     /// QEMU 固件目录。
@@ -185,6 +191,10 @@ mod tests {
         assert_eq!(
             paths.qemu_executable(),
             root.join(r"runtime\qemu\qemu-system-x86_64.exe")
+        );
+        assert_eq!(
+            paths.qemu_img_executable(),
+            root.join(r"runtime\qemu\qemu-img.exe")
         );
         assert_eq!(paths.firmware_dir(), root.join(r"runtime\firmware"));
         assert_eq!(
