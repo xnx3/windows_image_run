@@ -1,10 +1,12 @@
 #![forbid(unsafe_code)]
 
 pub mod bootstrap;
+pub mod instance_lock;
 pub mod portable_paths;
 pub mod resource_config;
 
 use bootstrap::ensure_writable_dirs;
+use instance_lock::InstanceLock;
 use portable_paths::PortablePaths;
 
 /// 启动器第一阶段入口。
@@ -17,6 +19,14 @@ fn main() {
         Ok(paths) => paths,
         Err(error) => {
             eprintln!("启动器初始化失败：{error}");
+            std::process::exit(1);
+        }
+    };
+
+    let _instance_lock = match InstanceLock::acquire(&paths) {
+        Ok(lock) => lock,
+        Err(error) => {
+            eprintln!("启动器实例锁获取失败：{error}");
             std::process::exit(1);
         }
     };
