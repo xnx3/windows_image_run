@@ -2,7 +2,7 @@ use crate::app_log::AppLog;
 use crate::chromium_launcher::open_ui;
 use crate::overlay_image::ensure_overlay_image;
 use crate::portable_paths::PortablePaths;
-use crate::qemu_command::QemuCommand;
+use crate::qemu_command::{QemuCommand, HOST_WEB_PORT};
 use crate::qemu_runner::{QemuProcess, QemuProcessState};
 use crate::resource_config::ResourceConfig;
 use crate::startup_diagnostics::run_startup_diagnostics;
@@ -18,6 +18,12 @@ use std::sync::{Arc, Mutex};
 
 /// 本地 API 只绑定回环地址，避免把控制面暴露到局域网。
 const LOOPBACK_BIND_ADDR: &str = "127.0.0.1:0";
+
+/// 第一阶段业务 Web 服务固定访问地址。
+///
+/// 这个地址来自 QEMU user-mode network 的固定端口转发，不从 UI 接收，
+/// 避免控制面扩展出任意端口、任意主机地址等额外入口。
+const WEB_SERVICE_HOST: &str = "127.0.0.1";
 
 /// 第一阶段运行状态。
 ///
@@ -143,7 +149,8 @@ fn get_status(context: &ApiContext) -> HttpResponse {
         json!({
             "state": state_code,
             "label": label,
-            "message": message
+            "message": message,
+            "webServiceUrl": format!("http://{WEB_SERVICE_HOST}:{HOST_WEB_PORT}")
         }),
     )
 }

@@ -14,6 +14,7 @@ const api = {
 
 const statusBadge = document.querySelector("#statusBadge");
 const statusMessage = document.querySelector("#statusMessage");
+const serviceUrl = document.querySelector("#serviceUrl");
 const feedback = document.querySelector("#feedback");
 const resourceForm = document.querySelector("#resourceForm");
 const cpuCoresInput = document.querySelector("#cpuCoresInput");
@@ -53,6 +54,10 @@ function renderStatus(status) {
   statusBadge.textContent = status.label;
   statusBadge.dataset.state = status.state;
   statusMessage.textContent = status.message;
+  if (status.webServiceUrl) {
+    serviceUrl.textContent = status.webServiceUrl;
+    serviceUrl.href = status.webServiceUrl;
+  }
   buttons.start.disabled = status.state === "running" || status.state === "starting";
   buttons.stop.disabled = status.state !== "running";
 }
