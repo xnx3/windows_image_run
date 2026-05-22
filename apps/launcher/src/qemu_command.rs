@@ -27,6 +27,7 @@ impl QemuCommand {
     pub fn build(paths: &PortablePaths, resource_config: ResourceConfig) -> Self {
         let overlay_image = paths.overlay_image();
         let portable_root = paths.root();
+        let serial_log = paths.qemu_serial_log();
 
         let args = vec![
             "-machine".to_string(),
@@ -47,6 +48,10 @@ impl QemuCommand {
                 "file={},if=virtio,format=qcow2,cache=writeback",
                 overlay_image.display()
             ),
+            "-serial".to_string(),
+            format!("file:{}", serial_log.display()),
+            "-display".to_string(),
+            "none".to_string(),
         ];
 
         Self {
@@ -103,6 +108,12 @@ mod tests {
             .args()
             .iter()
             .any(|arg| arg.contains(r"images\base\docker-host.qcow2")));
+        assert!(command
+            .args()
+            .iter()
+            .any(|arg| arg.contains(r"logs\qemu-serial.log")));
+        assert!(command.args().contains(&"-display".to_string()));
+        assert!(command.args().contains(&"none".to_string()));
         assert!(!command.args().contains(&"-virtfs".to_string()));
         assert!(command.args().iter().all(|arg| !arg.contains("..")));
     }

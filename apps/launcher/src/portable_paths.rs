@@ -126,6 +126,11 @@ impl PortablePaths {
         self.join(["logs"])
     }
 
+    /// QEMU 串口日志路径。
+    pub fn qemu_serial_log(&self) -> PathBuf {
+        self.join(["logs", "qemu-serial.log"])
+    }
+
     /// 内置 UI 首页。
     pub fn ui_index(&self) -> PathBuf {
         self.join(["apps", "ui", "index.html"])
@@ -230,6 +235,7 @@ mod tests {
         assert_eq!(paths.config_dir(), root.join(r"data\config"));
         assert_eq!(paths.state_dir(), root.join(r"data\state"));
         assert_eq!(paths.logs_dir(), root.join("logs"));
+        assert_eq!(paths.qemu_serial_log(), root.join(r"logs\qemu-serial.log"));
         assert_eq!(paths.ui_index(), root.join(r"apps\ui\index.html"));
         assert_eq!(paths.ui_styles(), root.join(r"apps\ui\styles\app.css"));
         assert_eq!(paths.ui_script(), root.join(r"apps\ui\scripts\app.js"));
