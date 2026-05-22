@@ -29,6 +29,9 @@
 !/logs/.gitkeep
 /shared/*
 !/shared/.gitkeep
+/exports/*
+!/exports/.gitkeep
+/.bake/
 
 # 常见本机工具文件不参与项目交付。
 .DS_Store

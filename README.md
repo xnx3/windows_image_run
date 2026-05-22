@@ -468,3 +468,25 @@ QEMU、Linux Docker Host、Docker Engine、Chromium 和业务镜像涉及许可�
 - Linux 桌面、VNC、noVNC 或远程桌面。
 - 任意 compose 文件选择。
 - 任意镜像目录选择。
+
+## 12. 当前运行通道记录
+
+当前便携包不依赖 `virtfs/9p`、QEMU SMB、WHPX、Hyper-V、Docker Desktop 或宿主机 Docker。为了保证通用性，QEMU 固定使用 TCG 软件模拟，宿主和 Docker Host 之间只通过本机回环 TCP 端口通信。
+
+- `127.0.0.1:18080`：Windows 访问业务 Web 服务，转发到 Docker Host 内的 `8080`。
+- `127.0.0.1:18081`：启动器提供包文件服务，只给 Docker Host 拉取 `compose/`、`container-images/` 和 `shared/` 初始文件。
+- `127.0.0.1:18082`：Docker Host 导出和诊断服务，启动器可通过它导出 `shared` 数据，也可读取 Docker/containerd/compose 状态。
+
+`shared/` 不是实时共享目录。启动时它会作为初始文件传入 Docker Host；运行期数据保存在 `images/overlay/user.qcow2`。需要备份或迁移运行数据时，使用 UI 的“导出运行数据”按钮，导出的压缩包会保存到：
+
+```text
+exports/shared-export-时间戳.tar.gz
+```
+
+为了兼容既有 compose，Docker Host 内部仍保留 `/mnt/windows-image-run` 路径，它会指向实际运行目录 `/opt/windows-image-run`。业务 compose 可以继续使用：
+
+```text
+/mnt/windows-image-run/shared/...
+```
+
+首次启动会把 `container-images/` 中的镜像包传入 Docker Host 并执行 `docker load`。在纯 TCG 下，几百 MB 的镜像首次导入可能需要数分钟；后续状态会写入 overlay，重启会更快。
