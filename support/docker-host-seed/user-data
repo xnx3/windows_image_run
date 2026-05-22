@@ -62,6 +62,8 @@ write_files:
       WantedBy=multi-user.target
 
 runcmd:
+  - growpart /dev/vda 1 || true
+  - resize2fs /dev/vda1 || true
   - systemctl enable docker
   - systemctl enable windows-image-run.service
   - systemctl start windows-image-run.service

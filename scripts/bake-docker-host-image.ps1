@@ -1,6 +1,7 @@
 param(
     [string]$Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path,
-    [int]$TimeoutMinutes = 60
+    [int]$TimeoutMinutes = 60,
+    [string]$VirtualSize = '16G'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,6 +42,8 @@ power_state:
   timeout: 120
   condition: true
 '@
+
+& $qemuImg resize $buildImage $VirtualSize | Write-Host
 
 # Build-only seed. It installs Docker and the runtime service into a copy of
 # docker-host.qcow2, then powers the VM off. The launcher never depends on
