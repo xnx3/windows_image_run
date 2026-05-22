@@ -1,3 +1,4 @@
+use crate::chromium_launcher::open_ui;
 use crate::portable_paths::PortablePaths;
 use crate::resource_config::ResourceConfig;
 use serde_json::{json, Value};
@@ -49,6 +50,10 @@ pub fn run(paths: PortablePaths) -> Result<(), LocalApiError> {
     });
 
     println!("本地控制界面：http://{address}/");
+    if let Err(error) = open_ui(&context.paths, address) {
+        eprintln!("{error}");
+        eprintln!("可手动在浏览器打开：http://{address}/");
+    }
 
     for stream in listener.incoming() {
         match stream {
