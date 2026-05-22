@@ -50,6 +50,7 @@ write_files:
             download_file "$PACKAGE_BASE_URL/shared/$shared_file" "$SHARED_DIR/$shared_file"
           fi
         done
+      chmod -R a+rwX "$SHARED_DIR"
 
       systemctl start docker
 
