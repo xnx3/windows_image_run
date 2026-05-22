@@ -78,6 +78,23 @@ shared/
 
 第一阶段不支持 UI 选择任意 compose 文件、任意镜像目录或任意主机路径。
 
+准备业务镜像 tar 的示例：
+
+```powershell
+docker build -t your-image:latest .
+docker save -o container-images/your-image.tar your-image:latest
+```
+
+`docker-compose.yml` 中的服务名可以自定，但 Web 服务需要映射到 Docker Host 的 `8080`，例如：
+
+```yaml
+services:
+  web:
+    image: your-image:latest
+    ports:
+      - "8080:80"
+```
+
 ### 3.4 UI 与后端 API
 
 第一阶段只做内置 HTML UI，不开放正式自定义 UI。
