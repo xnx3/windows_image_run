@@ -1,0 +1,67 @@
+#cloud-config
+package_update: true
+packages:
+  - docker.io
+  - docker-compose-v2
+
+write_files:
+  - path: /usr/local/bin/windows-image-run-start.sh
+    permissions: '0755'
+    owner: root:root
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+
+      ROOT=/mnt/windows-image-run
+      COMPOSE_DIR="$ROOT/compose"
+      IMAGE_DIR="$ROOT/container-images"
+      SHARED_DIR="$ROOT/shared"
+
+      mkdir -p "$COMPOSE_DIR" "$IMAGE_DIR" "$SHARED_DIR"
+
+      mount_9p() {
+        local tag="$1"
+        local target="$2"
+
+        if mountpoint -q "$target"; then
+          return 0
+        fi
+
+        mount -t 9p -o trans=virtio,version=9p2000.L,msize=262144 "$tag" "$target"
+      }
+
+      mount_9p compose "$COMPOSE_DIR"
+      mount_9p container_images "$IMAGE_DIR"
+      mount_9p shared "$SHARED_DIR"
+
+      systemctl start docker
+
+      shopt -s nullglob
+      for image_tar in "$IMAGE_DIR"/*.tar; do
+        docker load -i "$image_tar"
+      done
+
+      cd "$COMPOSE_DIR"
+      exec docker compose -f docker-compose.yml up
+  - path: /etc/systemd/system/windows-image-run.service
+    permissions: '0644'
+    owner: root:root
+    content: |
+      [Unit]
+      Description=Windows Image Run Docker Compose workload
+      Wants=network-online.target docker.service
+      After=network-online.target docker.service
+
+      [Service]
+      Type=simple
+      ExecStart=/usr/local/bin/windows-image-run-start.sh
+      Restart=on-failure
+      RestartSec=5s
+
+      [Install]
+      WantedBy=multi-user.target
+
+runcmd:
+  - systemctl enable docker
+  - systemctl enable windows-image-run.service
+  - systemctl start windows-image-run.service
