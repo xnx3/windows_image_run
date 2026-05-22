@@ -1,8 +1,10 @@
 use crate::portable_paths::PortablePaths;
+use crate::qemu_command::HOST_WEB_PORT;
 use crate::resource_config::ResourceConfig;
 use std::fmt;
 use std::fs::File;
 use std::io::Read;
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 
 /// 启动前诊断结果。
@@ -45,6 +47,14 @@ pub fn run_startup_diagnostics(
     paths: &PortablePaths,
     resource_config: ResourceConfig,
 ) -> DiagnosticReport {
+    run_startup_diagnostics_with_port_check(paths, resource_config, true)
+}
+
+fn run_startup_diagnostics_with_port_check(
+    paths: &PortablePaths,
+    resource_config: ResourceConfig,
+    should_check_host_web_port: bool,
+) -> DiagnosticReport {
     let mut issues = Vec::new();
 
     check_target_platform(&mut issues);
@@ -56,6 +66,9 @@ pub fn run_startup_diagnostics(
     check_qemu_img_when_overlay_missing(paths, &mut issues);
     check_directory("固定共享目录", paths.shared_dir(), &mut issues);
     check_resource_config(resource_config, &mut issues);
+    if should_check_host_web_port {
+        check_host_web_port(&mut issues);
+    }
 
     DiagnosticReport { issues }
 }
@@ -188,6 +201,19 @@ fn check_resource_config(resource_config: ResourceConfig, issues: &mut Vec<Diagn
     }
 }
 
+fn check_host_web_port(issues: &mut Vec<DiagnosticIssue>) {
+    if TcpListener::bind(("127.0.0.1", HOST_WEB_PORT)).is_ok() {
+        return;
+    }
+
+    issues.push(DiagnosticIssue::HostWebPortUnavailable {
+        port: HOST_WEB_PORT,
+        suggestion: format!(
+            "请关闭占用 127.0.0.1:{HOST_WEB_PORT} 的程序后再启动，第一阶段固定使用该端口访问业务 Web 服务。"
+        ),
+    });
+}
+
 /// 单条诊断问题。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiagnosticIssue {
@@ -217,6 +243,8 @@ pub enum DiagnosticIssue {
     MissingContainerImage { path: PathBuf, suggestion: String },
     /// 资源配置状态异常。
     InvalidResourceConfig { message: String, suggestion: String },
+    /// Windows 侧固定 Web 服务端口不可用。
+    HostWebPortUnavailable { port: u16, suggestion: String },
 }
 
 impl DiagnosticIssue {
@@ -229,7 +257,8 @@ impl DiagnosticIssue {
             | Self::NotDirectory { suggestion, .. }
             | Self::InvalidBaseImageFormat { suggestion, .. }
             | Self::MissingContainerImage { suggestion, .. }
-            | Self::InvalidResourceConfig { suggestion, .. } => suggestion,
+            | Self::InvalidResourceConfig { suggestion, .. }
+            | Self::HostWebPortUnavailable { suggestion, .. } => suggestion,
         }
     }
 
@@ -241,7 +270,9 @@ impl DiagnosticIssue {
             | Self::NotDirectory { path, .. }
             | Self::InvalidBaseImageFormat { path, .. }
             | Self::MissingContainerImage { path, .. } => Some(path),
-            Self::UnsupportedPlatform { .. } | Self::InvalidResourceConfig { .. } => None,
+            Self::UnsupportedPlatform { .. }
+            | Self::InvalidResourceConfig { .. }
+            | Self::HostWebPortUnavailable { .. } => None,
         }
     }
 }
@@ -296,16 +327,24 @@ impl fmt::Display for DiagnosticIssue {
                 "Docker 镜像 tar 缺失：{}。建议：{suggestion}",
                 path.display()
             ),
+            Self::HostWebPortUnavailable { port, suggestion } => {
+                write!(
+                    formatter,
+                    "Web 服务端口不可用：127.0.0.1:{port}。建议：{suggestion}"
+                )
+            }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{run_startup_diagnostics, DiagnosticIssue};
+    use super::{run_startup_diagnostics_with_port_check, DiagnosticIssue};
     use crate::portable_paths::PortablePaths;
+    use crate::qemu_command::HOST_WEB_PORT;
     use crate::resource_config::ResourceConfig;
     use std::fs;
+    use std::net::TcpListener;
     use std::path::{Path, PathBuf};
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -317,7 +356,8 @@ mod tests {
         fs::create_dir_all(root.join("container-images")).unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
 
-        let report = run_startup_diagnostics(&paths, ResourceConfig::default());
+        let report =
+            run_startup_diagnostics_with_port_check(&paths, ResourceConfig::default(), false);
 
         assert!(!report.is_ok());
         assert!(report.issues().iter().any(|issue| matches!(
@@ -360,7 +400,8 @@ mod tests {
         fs::write(root.join(r"container-images\app.tar"), b"stub").unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
 
-        let report = run_startup_diagnostics(&paths, ResourceConfig::default());
+        let report =
+            run_startup_diagnostics_with_port_check(&paths, ResourceConfig::default(), false);
 
         assert!(report.is_ok(), "诊断应通过，实际问题：{}", report.summary());
         remove_test_root(&root);
@@ -382,7 +423,8 @@ mod tests {
         fs::write(root.join(r"container-images\app.tar"), b"stub").unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
 
-        let report = run_startup_diagnostics(&paths, ResourceConfig::default());
+        let report =
+            run_startup_diagnostics_with_port_check(&paths, ResourceConfig::default(), false);
 
         assert!(
             report.is_ok(),
@@ -408,12 +450,42 @@ mod tests {
         fs::write(root.join(r"container-images\app.tar"), b"stub").unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
 
-        let report = run_startup_diagnostics(&paths, ResourceConfig::default());
+        let report =
+            run_startup_diagnostics_with_port_check(&paths, ResourceConfig::default(), false);
 
         assert!(report
             .issues()
             .iter()
             .any(|issue| matches!(issue, DiagnosticIssue::InvalidBaseImageFormat { .. })));
+        remove_test_root(&root);
+    }
+
+    #[test]
+    fn reports_occupied_host_web_port() {
+        let Ok(_reserved_port) = TcpListener::bind(("127.0.0.1", HOST_WEB_PORT)) else {
+            return;
+        };
+        let root = test_root("occupied_host_web_port");
+        fs::create_dir_all(root.join(r"runtime\qemu")).unwrap();
+        fs::create_dir_all(root.join(r"images\base")).unwrap();
+        fs::create_dir_all(root.join(r"images\overlay")).unwrap();
+        fs::create_dir_all(root.join("compose")).unwrap();
+        fs::create_dir_all(root.join("container-images")).unwrap();
+        fs::create_dir_all(root.join("shared")).unwrap();
+        fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
+        fs::write(root.join(r"runtime\qemu\qemu-img.exe"), b"stub").unwrap();
+        write_qcow2_stub(root.join(r"images\base\docker-host.qcow2"));
+        fs::write(root.join(r"compose\docker-compose.yml"), b"services: {}").unwrap();
+        fs::write(root.join(r"container-images\app.tar"), b"stub").unwrap();
+        let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
+
+        let report =
+            run_startup_diagnostics_with_port_check(&paths, ResourceConfig::default(), true);
+
+        assert!(report.issues().iter().any(|issue| matches!(
+            issue,
+            DiagnosticIssue::HostWebPortUnavailable { port, .. } if *port == HOST_WEB_PORT
+        )));
         remove_test_root(&root);
     }
 
