@@ -1,6 +1,8 @@
 use crate::portable_paths::PortablePaths;
 use crate::resource_config::ResourceConfig;
 use std::fmt;
+use std::fs::File;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// 启动前诊断结果。
@@ -47,7 +49,7 @@ pub fn run_startup_diagnostics(
 
     check_target_platform(&mut issues);
     check_file("QEMU 可执行文件", paths.qemu_executable(), &mut issues);
-    check_file("Ubuntu 24 基础镜像", paths.base_image(), &mut issues);
+    check_base_image(paths.base_image(), &mut issues);
     check_directory("overlay 目录", paths.overlay_dir(), &mut issues);
     check_qemu_img_when_overlay_missing(paths, &mut issues);
     check_directory("固定共享目录", paths.shared_dir(), &mut issues);
@@ -82,6 +84,36 @@ fn check_file(label: &'static str, path: PathBuf, issues: &mut Vec<DiagnosticIss
         path,
         suggestion: format!("请确认发布包内包含{label}，并且便携包没有被杀软或清理工具删改。"),
     });
+}
+
+fn check_base_image(path: PathBuf, issues: &mut Vec<DiagnosticIssue>) {
+    if !path.is_file() {
+        issues.push(DiagnosticIssue::MissingFile {
+            label: "Ubuntu 24 基础镜像",
+            path,
+            suggestion: "请确认发布包内包含 QEMU 可启动的 Ubuntu 24 桌面 qcow2 虚拟机磁盘。"
+                .to_string(),
+        });
+        return;
+    }
+
+    if !has_qcow2_magic(&path) {
+        issues.push(DiagnosticIssue::InvalidBaseImageFormat {
+            path,
+            suggestion:
+                "请提供 qcow2 虚拟机磁盘镜像；Docker 镜像、tar 包或 docker-compose 服务镜像不能直接用于 QEMU。"
+                    .to_string(),
+        });
+    }
+}
+
+fn has_qcow2_magic(path: &Path) -> bool {
+    let mut magic = [0_u8; 4];
+    let Ok(mut file) = File::open(path) else {
+        return false;
+    };
+
+    file.read_exact(&mut magic).is_ok() && magic == [b'Q', b'F', b'I', 0xfb]
 }
 
 fn check_directory(label: &'static str, path: PathBuf, issues: &mut Vec<DiagnosticIssue>) {
@@ -143,6 +175,8 @@ pub enum DiagnosticIssue {
         path: PathBuf,
         suggestion: String,
     },
+    /// 基础镜像存在，但不是 qcow2 虚拟机磁盘。
+    InvalidBaseImageFormat { path: PathBuf, suggestion: String },
     /// 资源配置状态异常。
     InvalidResourceConfig { message: String, suggestion: String },
 }
@@ -155,6 +189,7 @@ impl DiagnosticIssue {
             | Self::MissingFile { suggestion, .. }
             | Self::MissingDirectory { suggestion, .. }
             | Self::NotDirectory { suggestion, .. }
+            | Self::InvalidBaseImageFormat { suggestion, .. }
             | Self::InvalidResourceConfig { suggestion, .. } => suggestion,
         }
     }
@@ -164,7 +199,8 @@ impl DiagnosticIssue {
         match self {
             Self::MissingFile { path, .. }
             | Self::MissingDirectory { path, .. }
-            | Self::NotDirectory { path, .. } => Some(path),
+            | Self::NotDirectory { path, .. }
+            | Self::InvalidBaseImageFormat { path, .. } => Some(path),
             Self::UnsupportedPlatform { .. } | Self::InvalidResourceConfig { .. } => None,
         }
     }
@@ -208,6 +244,11 @@ impl fmt::Display for DiagnosticIssue {
             } => write!(
                 formatter,
                 "{label}不是目录：{}。建议：{suggestion}",
+                path.display()
+            ),
+            Self::InvalidBaseImageFormat { path, suggestion } => write!(
+                formatter,
+                "基础镜像不是 qcow2 虚拟机磁盘：{}。建议：{suggestion}",
                 path.display()
             ),
         }
@@ -266,7 +307,7 @@ mod tests {
         fs::create_dir_all(root.join("shared")).unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-img.exe"), b"stub").unwrap();
-        fs::write(root.join(r"images\base\ubuntu-24-desktop.qcow2"), b"stub").unwrap();
+        write_qcow2_stub(root.join(r"images\base\ubuntu-24-desktop.qcow2"));
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
 
         let report = run_startup_diagnostics(&paths, ResourceConfig::default());
@@ -283,7 +324,7 @@ mod tests {
         fs::create_dir_all(root.join(r"images\overlay")).unwrap();
         fs::create_dir_all(root.join("shared")).unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
-        fs::write(root.join(r"images\base\ubuntu-24-desktop.qcow2"), b"stub").unwrap();
+        write_qcow2_stub(root.join(r"images\base\ubuntu-24-desktop.qcow2"));
         fs::write(root.join(r"images\overlay\user.qcow2"), b"stub").unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
 
@@ -294,6 +335,31 @@ mod tests {
             "overlay 已存在时不应要求 qemu-img，实际问题：{}",
             report.summary()
         );
+        remove_test_root(&root);
+    }
+
+    #[test]
+    fn rejects_non_qcow2_base_image() {
+        let root = test_root("rejects_non_qcow2");
+        fs::create_dir_all(root.join(r"runtime\qemu")).unwrap();
+        fs::create_dir_all(root.join(r"images\base")).unwrap();
+        fs::create_dir_all(root.join(r"images\overlay")).unwrap();
+        fs::create_dir_all(root.join("shared")).unwrap();
+        fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
+        fs::write(root.join(r"runtime\qemu\qemu-img.exe"), b"stub").unwrap();
+        fs::write(
+            root.join(r"images\base\ubuntu-24-desktop.qcow2"),
+            b"docker tar",
+        )
+        .unwrap();
+        let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
+
+        let report = run_startup_diagnostics(&paths, ResourceConfig::default());
+
+        assert!(report
+            .issues()
+            .iter()
+            .any(|issue| matches!(issue, DiagnosticIssue::InvalidBaseImageFormat { .. })));
         remove_test_root(&root);
     }
 
@@ -314,5 +380,9 @@ mod tests {
         if root.exists() {
             fs::remove_dir_all(root).unwrap();
         }
+    }
+
+    fn write_qcow2_stub(path: PathBuf) {
+        fs::write(path, [b'Q', b'F', b'I', 0xfb, 0, 0, 0, 3]).unwrap();
     }
 }
