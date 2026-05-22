@@ -62,11 +62,6 @@ $checks = @(
         Type = 'Qcow2';
     },
     @{
-        Label = 'Docker Host cloud-init seed ISO';
-        Path = Join-Path $Root 'images/base/docker-host-seed.iso';
-        Type = 'File';
-    },
-    @{
         Label = 'docker-compose.yml';
         Path = Join-Path $Root 'compose/docker-compose.yml';
         Type = 'File';

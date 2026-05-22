@@ -41,7 +41,6 @@
 - Windows 11 x64。
 - QEMU 独立运行最小 Linux Docker Host。
 - Docker Host 内置 Docker Engine 和 compose 能力。
-- Docker Host 可通过固定 `images/base/docker-host-seed.iso` 完成首次初始化。
 - Docker Host 自动加载 `container-images/*.tar`。
 - Docker Host 自动执行 `compose/docker-compose.yml`。
 - Windows `127.0.0.1:18080` 固定转发到 Docker Host `8080`。
@@ -98,7 +97,6 @@ UI 不提供以下入口：
 - `runtime/qemu/`：随包内置 QEMU。
 - `runtime/firmware/`：QEMU 所需固件。
 - `images/base/docker-host.qcow2`：只读 Docker Host 基础镜像。
-- `images/base/docker-host-seed.iso`：Docker Host 首次初始化配置。
 - `images/overlay/user.qcow2`：Docker Host overlay。
 - `compose/docker-compose.yml`：唯一 compose 入口。
 - `container-images/*.tar`：用户提供的 Docker 镜像 tar。
@@ -123,7 +121,6 @@ UI 不提供以下入口：
 - Chromium 文件是否存在。
 - QEMU 文件是否存在。
 - Docker Host 基础镜像是否存在且为 qcow2。
-- Docker Host 初始化 seed ISO 是否存在。
 - `compose/docker-compose.yml` 是否存在。
 - `container-images/` 是否至少包含一个 `.tar`。
 - overlay 是否可用。

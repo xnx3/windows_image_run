@@ -27,10 +27,9 @@ Docker Host qcow2 内必须预装：
 
 ```text
 images/base/docker-host.qcow2
-images/base/docker-host-seed.iso
 ```
 
-`docker-host-seed.iso` 用于给 Ubuntu cloud 基础盘注入首次启动配置。它必须只做 Docker Host 底座初始化，例如安装 Docker、写入自动启动脚本和注册 systemd 服务，不应包含业务代码或用户镜像。
+仓库内的 `support/docker-host-seed/` 和 `scripts/create-docker-host-seed.ps1` 只用于构建 Docker Host 基础镜像，不属于最终用户运行时必须提供的文件。最终交付给用户的 `docker-host.qcow2` 应已经内置 Docker、自动启动脚本和 systemd 服务。
 
 ## 3. 固定挂载合同
 
@@ -91,7 +90,6 @@ services:
 runtime/qemu/qemu-system-x86_64.exe
 runtime/qemu/qemu-img.exe
 images/base/docker-host.qcow2
-images/base/docker-host-seed.iso
 compose/docker-compose.yml
 container-images/*.tar
 shared/
