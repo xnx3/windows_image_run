@@ -1,7 +1,7 @@
 param(
     [string]$Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path,
     [int]$TimeoutMinutes = 60,
-    [string]$VirtualSize = '16G'
+    [string]$VirtualSize = '50G'
 )
 
 $ErrorActionPreference = 'Stop'
