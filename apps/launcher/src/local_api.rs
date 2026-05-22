@@ -15,9 +15,14 @@ use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// 本地 API 只绑定回环地址，避免把控制面暴露到局域网。
 const LOOPBACK_BIND_ADDR: &str = "127.0.0.1:0";
+
+/// 浏览器预连接可能只建立 TCP 连接但暂时不发送 HTTP 请求。
+/// 本地 API 当前是串行处理连接，所以必须给首包读取设置上限，避免一个空连接堵住后续请求。
+const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// 第一阶段业务 Web 服务固定访问地址。
 ///
@@ -99,7 +104,24 @@ struct ApiContext {
 }
 
 fn handle_connection(mut stream: TcpStream, context: &ApiContext) -> Result<(), LocalApiError> {
-    let request = HttpRequest::read_from(&mut stream)?;
+    let request = match HttpRequest::read_from(&mut stream) {
+        Ok(request) => request,
+        // Chromium 启动时可能建立预连接后不发送任何 HTTP 数据，这属于客户端探测行为。
+        // 这里在连接入口直接吞掉，避免把正常浏览器行为记录成本地 API 故障。
+        Err(LocalApiError::EmptyRequest) => return Ok(()),
+        // 非空但格式不正确的请求仍给客户端明确 400 响应，但它不是启动器内部异常。
+        Err(LocalApiError::MalformedRequest) => {
+            let _ = json_response(
+                400,
+                json!({
+                    "message": "本地 API 请求格式不正确。"
+                }),
+            )
+            .write_to(&mut stream);
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
     let response = route_request(request, context);
     response
         .write_to(&mut stream)
@@ -498,22 +520,18 @@ struct HttpRequest {
 
 impl HttpRequest {
     fn read_from(stream: &mut TcpStream) -> Result<Self, LocalApiError> {
+        stream
+            .set_read_timeout(Some(REQUEST_READ_TIMEOUT))
+            .map_err(LocalApiError::ReadRequest)?;
         let mut reader = BufReader::new(stream.try_clone().map_err(LocalApiError::ReadRequest)?);
         let mut request_line = String::new();
-        reader
-            .read_line(&mut request_line)
-            .map_err(LocalApiError::ReadRequest)?;
+        let bytes_read = match reader.read_line(&mut request_line) {
+            Ok(bytes_read) => bytes_read,
+            Err(error) if is_read_timeout(&error) => return Err(LocalApiError::EmptyRequest),
+            Err(error) => return Err(LocalApiError::ReadRequest(error)),
+        };
 
-        let mut request_parts = request_line.split_whitespace();
-        let method = request_parts
-            .next()
-            .ok_or(LocalApiError::MalformedRequest)?
-            .to_string();
-        let target = request_parts
-            .next()
-            .ok_or(LocalApiError::MalformedRequest)?
-            .to_string();
-        let path = target.split('?').next().unwrap_or("/").to_string();
+        let (method, path) = parse_request_line(bytes_read, &request_line)?;
 
         let mut content_length = 0usize;
         loop {
@@ -540,6 +558,35 @@ impl HttpRequest {
 
         Ok(Self { method, path, body })
     }
+}
+
+fn parse_request_line(
+    bytes_read: usize,
+    request_line: &str,
+) -> Result<(String, String), LocalApiError> {
+    if bytes_read == 0 || request_line.trim().is_empty() {
+        return Err(LocalApiError::EmptyRequest);
+    }
+
+    let mut request_parts = request_line.split_whitespace();
+    let method = request_parts
+        .next()
+        .ok_or(LocalApiError::MalformedRequest)?
+        .to_string();
+    let target = request_parts
+        .next()
+        .ok_or(LocalApiError::MalformedRequest)?
+        .to_string();
+    let path = target.split('?').next().unwrap_or("/").to_string();
+
+    Ok((method, path))
+}
+
+fn is_read_timeout(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+    )
 }
 
 #[derive(Debug)]
@@ -574,6 +621,8 @@ pub enum LocalApiError {
     ReadLocalAddr(std::io::Error),
     /// 请求读取失败。
     ReadRequest(std::io::Error),
+    /// 客户端建立连接后没有发送请求内容，常见于浏览器预连接探测。
+    EmptyRequest,
     /// 请求行或头部格式不符合最小 HTTP 解析要求。
     MalformedRequest,
     /// 响应写回失败。
@@ -586,6 +635,7 @@ impl fmt::Display for LocalApiError {
             Self::Bind(error) => write!(formatter, "无法绑定本地 API 地址：{error}"),
             Self::ReadLocalAddr(error) => write!(formatter, "无法读取本地 API 地址：{error}"),
             Self::ReadRequest(error) => write!(formatter, "无法读取本地 API 请求：{error}"),
+            Self::EmptyRequest => write!(formatter, "本地 API 请求为空"),
             Self::MalformedRequest => write!(formatter, "本地 API 请求格式不正确"),
             Self::WriteResponse(error) => write!(formatter, "无法写回本地 API 响应：{error}"),
         }
@@ -599,7 +649,54 @@ impl Error for LocalApiError {
             | Self::ReadLocalAddr(error)
             | Self::ReadRequest(error)
             | Self::WriteResponse(error) => Some(error),
-            Self::MalformedRequest => None,
+            Self::EmptyRequest | Self::MalformedRequest => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_read_timeout, parse_request_line, LocalApiError};
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn parse_request_line_keeps_path_and_drops_query() {
+        let (_, path) = parse_request_line(29, "GET /api/status?ts=1 HTTP/1.1\r\n").unwrap();
+
+        assert_eq!(path, "/api/status");
+    }
+
+    #[test]
+    fn parse_request_line_treats_closed_connection_as_empty_request() {
+        let error = parse_request_line(0, "").unwrap_err();
+
+        assert!(matches!(error, LocalApiError::EmptyRequest));
+    }
+
+    #[test]
+    fn parse_request_line_treats_blank_line_as_empty_request() {
+        let error = parse_request_line(2, "\r\n").unwrap_err();
+
+        assert!(matches!(error, LocalApiError::EmptyRequest));
+    }
+
+    #[test]
+    fn parse_request_line_rejects_missing_target() {
+        let error = parse_request_line(5, "GET\r\n").unwrap_err();
+
+        assert!(matches!(error, LocalApiError::MalformedRequest));
+    }
+
+    #[test]
+    fn read_timeout_errors_are_treated_as_empty_probe_connections() {
+        assert!(is_read_timeout(&Error::new(ErrorKind::TimedOut, "timeout")));
+        assert!(is_read_timeout(&Error::new(
+            ErrorKind::WouldBlock,
+            "blocked"
+        )));
+        assert!(!is_read_timeout(&Error::new(
+            ErrorKind::ConnectionReset,
+            "reset"
+        )));
     }
 }
