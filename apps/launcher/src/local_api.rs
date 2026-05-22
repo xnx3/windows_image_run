@@ -1,3 +1,4 @@
+use crate::app_log::AppLog;
 use crate::chromium_launcher::open_ui;
 use crate::overlay_image::ensure_overlay_image;
 use crate::portable_paths::PortablePaths;
@@ -42,13 +43,14 @@ struct ApiState {
 }
 
 /// 启动本地 API 服务并阻塞当前线程。
-pub fn run(paths: PortablePaths) -> Result<(), LocalApiError> {
+pub fn run(paths: PortablePaths, log: AppLog) -> Result<(), LocalApiError> {
     let listener = TcpListener::bind(LOOPBACK_BIND_ADDR).map_err(LocalApiError::Bind)?;
     let address = listener
         .local_addr()
         .map_err(LocalApiError::ReadLocalAddr)?;
     let context = Arc::new(ApiContext {
         paths,
+        log,
         state: Mutex::new(ApiState {
             runtime_state: RuntimeState::Stopped,
             resource_config: ResourceConfig::default(),
@@ -57,7 +59,9 @@ pub fn run(paths: PortablePaths) -> Result<(), LocalApiError> {
     });
 
     println!("本地控制界面：http://{address}/");
+    log_info(&context, format!("本地 API 已启动：http://{address}/"));
     if let Err(error) = open_ui(&context.paths, address) {
+        log_error(&context, format!("随包 Chromium 打开失败：{error}"));
         eprintln!("{error}");
         eprintln!("可手动在浏览器打开：http://{address}/");
     }
@@ -67,10 +71,14 @@ pub fn run(paths: PortablePaths) -> Result<(), LocalApiError> {
             Ok(stream) => {
                 let context = Arc::clone(&context);
                 if let Err(error) = handle_connection(stream, &context) {
+                    log_error(&context, format!("处理本地 API 请求失败：{error}"));
                     eprintln!("处理本地 API 请求失败：{error}");
                 }
             }
-            Err(error) => eprintln!("接受本地 API 连接失败：{error}"),
+            Err(error) => {
+                log_error(&context, format!("接受本地 API 连接失败：{error}"));
+                eprintln!("接受本地 API 连接失败：{error}");
+            }
         }
     }
 
@@ -80,6 +88,7 @@ pub fn run(paths: PortablePaths) -> Result<(), LocalApiError> {
 #[derive(Debug)]
 struct ApiContext {
     paths: PortablePaths,
+    log: AppLog,
     state: Mutex<ApiState>,
 }
 
@@ -119,7 +128,7 @@ fn route_request(request: HttpRequest, context: &ApiContext) -> HttpResponse {
 
 fn get_status(context: &ApiContext) -> HttpResponse {
     let state = match context.state.lock() {
-        Ok(mut state) => refresh_runtime_state(&mut state),
+        Ok(mut state) => refresh_runtime_state(context, &mut state),
         Err(_) => RuntimeState::Failed,
     };
 
@@ -216,7 +225,7 @@ fn resource_config_response(config: ResourceConfig) -> HttpResponse {
 fn start_qemu(context: &ApiContext) -> HttpResponse {
     let resource_config = match context.state.lock() {
         Ok(mut state) => {
-            if refresh_runtime_state(&mut state) == RuntimeState::Running {
+            if refresh_runtime_state(context, &mut state) == RuntimeState::Running {
                 return json_response(
                     409,
                     json!({
@@ -238,6 +247,10 @@ fn start_qemu(context: &ApiContext) -> HttpResponse {
 
     let report = run_startup_diagnostics(&context.paths, resource_config);
     if !report.is_ok() {
+        log_error(
+            context,
+            format!("QEMU 启动前诊断失败：{}", report.summary()),
+        );
         let issues = report
             .issues()
             .iter()
@@ -260,6 +273,7 @@ fn start_qemu(context: &ApiContext) -> HttpResponse {
     }
 
     if let Err(error) = ensure_overlay_image(&context.paths) {
+        log_error(context, format!("准备用户 overlay 失败：{error}"));
         return json_response(
             500,
             json!({
@@ -272,12 +286,13 @@ fn start_qemu(context: &ApiContext) -> HttpResponse {
     let process = match QemuProcess::start(&command) {
         Ok(process) => process,
         Err(error) => {
+            log_error(context, format!("QEMU 启动失败：{error}"));
             return json_response(
                 500,
                 json!({
                     "message": error.to_string()
                 }),
-            )
+            );
         }
     };
 
@@ -285,6 +300,7 @@ fn start_qemu(context: &ApiContext) -> HttpResponse {
         Ok(mut state) => {
             state.qemu_process = Some(process);
             state.runtime_state = RuntimeState::Running;
+            log_info(context, "QEMU 已启动。");
         }
         Err(_) => {
             return json_response(
@@ -329,6 +345,7 @@ fn stop_qemu(context: &ApiContext) -> HttpResponse {
 
     if let Err(error) = process.stop_forcefully() {
         state.runtime_state = RuntimeState::Failed;
+        log_error(context, format!("QEMU 停止失败：{error}"));
         return json_response(
             500,
             json!({
@@ -338,6 +355,7 @@ fn stop_qemu(context: &ApiContext) -> HttpResponse {
     }
 
     state.runtime_state = RuntimeState::Stopped;
+    log_info(context, "QEMU 已停止。");
     json_response(
         200,
         json!({
@@ -346,7 +364,7 @@ fn stop_qemu(context: &ApiContext) -> HttpResponse {
     )
 }
 
-fn refresh_runtime_state(state: &mut ApiState) -> RuntimeState {
+fn refresh_runtime_state(context: &ApiContext, state: &mut ApiState) -> RuntimeState {
     let Some(process) = state.qemu_process.as_mut() else {
         state.runtime_state = RuntimeState::Stopped;
         return state.runtime_state;
@@ -359,18 +377,36 @@ fn refresh_runtime_state(state: &mut ApiState) -> RuntimeState {
         Ok(QemuProcessState::Exited(status)) => {
             state.qemu_process = None;
             state.runtime_state = if status.success() {
+                log_info(context, format!("QEMU 已退出，退出码：{:?}", status.code()));
                 RuntimeState::Stopped
             } else {
+                log_error(
+                    context,
+                    format!("QEMU 异常退出，退出码：{:?}", status.code()),
+                );
                 RuntimeState::Failed
             };
         }
         Err(_) => {
             state.qemu_process = None;
             state.runtime_state = RuntimeState::Failed;
+            log_error(context, "QEMU 状态查询失败。");
         }
     }
 
     state.runtime_state
+}
+
+fn log_info(context: &ApiContext, message: impl AsRef<str>) {
+    if let Err(error) = context.log.info(message) {
+        eprintln!("{error}");
+    }
+}
+
+fn log_error(context: &ApiContext, message: impl AsRef<str>) {
+    if let Err(error) = context.log.error(message) {
+        eprintln!("{error}");
+    }
 }
 
 fn open_dir(path: &Path, label: &str) -> HttpResponse {

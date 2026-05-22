@@ -12,6 +12,7 @@ pub mod qemu_runner;
 pub mod resource_config;
 pub mod startup_diagnostics;
 
+use app_log::AppLog;
 use bootstrap::ensure_writable_dirs;
 use instance_lock::InstanceLock;
 use local_api::run as run_local_api;
@@ -44,9 +45,18 @@ fn main() {
         std::process::exit(1);
     }
 
+    let log = AppLog::new(&paths);
+    if let Err(error) = log.info(format!(
+        "启动器开始运行，便携包根目录：{}",
+        paths.root().display()
+    )) {
+        eprintln!("{error}");
+    }
+
     println!("便携包根目录：{}", paths.root().display());
 
-    if let Err(error) = run_local_api(paths) {
+    if let Err(error) = run_local_api(paths, log.clone()) {
+        let _ = log.error(format!("本地 API 启动失败：{error}"));
         eprintln!("本地 API 启动失败：{error}");
         std::process::exit(1);
     }
