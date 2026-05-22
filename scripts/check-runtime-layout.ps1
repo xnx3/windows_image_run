@@ -38,9 +38,19 @@ $checks = @(
         Type = 'File';
     },
     @{
-        Label = 'Ubuntu 24 base qcow2 image';
-        Path = Join-Path $Root 'images/base/ubuntu-24-desktop.qcow2';
+        Label = 'Docker Host base qcow2 image';
+        Path = Join-Path $Root 'images/base/docker-host.qcow2';
         Type = 'Qcow2';
+    },
+    @{
+        Label = 'docker-compose.yml';
+        Path = Join-Path $Root 'compose/docker-compose.yml';
+        Type = 'File';
+    },
+    @{
+        Label = 'container image tar directory';
+        Path = Join-Path $Root 'container-images';
+        Type = 'Directory';
     },
     @{
         Label = 'Fixed shared directory';
@@ -71,8 +81,20 @@ foreach ($check in $checks) {
         $failed = $true
         Write-Host "[FAIL] $($check.Label): $($check.Path)"
         if ($check.Type -eq 'Qcow2') {
-            Write-Host '       Required: bootable qcow2 VM disk. Docker images, tar archives, and docker-compose services are not valid here.'
+            Write-Host '       Required: bootable qcow2 Linux Docker Host VM disk.'
         }
+    }
+}
+
+$imageTarDir = Join-Path $Root 'container-images'
+if (Test-Path -LiteralPath $imageTarDir -PathType Container) {
+    $tarFiles = Get-ChildItem -LiteralPath $imageTarDir -Filter '*.tar' -File -ErrorAction SilentlyContinue
+    if ($tarFiles.Count -eq 0) {
+        $failed = $true
+        Write-Host "[FAIL] Docker image tar files: $imageTarDir/*.tar"
+    }
+    else {
+        Write-Host "[OK] Docker image tar files: $($tarFiles.Count)"
     }
 }
 

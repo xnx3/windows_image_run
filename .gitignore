@@ -14,6 +14,10 @@
 !/images/base/.gitkeep
 /images/overlay/*
 !/images/overlay/.gitkeep
+/container-images/*
+!/container-images/.gitkeep
+
+# compose 文件是用户业务入口，默认允许提交占位示例，实际发布包可替换。
 
 # 配置、状态、日志和共享目录都在运行时产生，只保留目录占位。
 /data/config/*
