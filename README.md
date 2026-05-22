@@ -477,3 +477,11 @@ QEMU、Ubuntu 镜像、Chromium 和相关组件涉及许可证、源码提供、
 5. 跑通 HTML 按钮调用后端启动 QEMU 独立桌面窗口。
 6. 接入 Ubuntu 24 桌面镜像、overlay、联网和固定 `shared` 目录。
 7. 补齐诊断、停止、崩溃处理、日志和第一阶段测试矩阵。
+
+拿到 QEMU、qemu-img 和基础镜像后，可以先运行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/check-runtime-layout.ps1
+```
+
+该脚本只检查文件位置和 qcow2 基础格式，不会修改运行时目录。
