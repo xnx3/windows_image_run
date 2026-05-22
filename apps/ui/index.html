@@ -9,12 +9,12 @@
   <body>
     <!--
       UI 只承载第一阶段允许的控制面。
-      Linux 桌面由 QEMU 独立窗口显示，不在这里嵌入桌面或扩展任意宿主机操作。
+      QEMU 只承载 Docker Host；业务服务由固定 docker-compose.yml 启动。
     -->
     <main class="launcher-shell">
       <header class="title-bar">
         <div>
-          <p class="eyebrow">Ubuntu 24 便携环境</p>
+          <p class="eyebrow">Docker 化 Web 服务</p>
           <h1>Windows Image Run</h1>
         </div>
         <output id="statusBadge" class="status-badge" data-state="starting">连接中</output>
@@ -36,7 +36,7 @@
       <section class="settings-band" aria-labelledby="resourceTitle">
         <div class="section-heading">
           <h2 id="resourceTitle">资源配置</h2>
-          <p>配置会在下一次启动 Ubuntu 环境时使用。</p>
+          <p>配置会在下一次启动 Docker Host 时使用。</p>
         </div>
 
         <form id="resourceForm" class="resource-form">
