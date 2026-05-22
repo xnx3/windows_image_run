@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Windows Image Run</title>
+    <link rel="stylesheet" href="./styles/app.css" />
+  </head>
+  <body>
+    <!--
+      UI 只承载第一阶段允许的控制面。
+      Linux 桌面由 QEMU 独立窗口显示，不在这里嵌入桌面或扩展任意宿主机操作。
+    -->
+    <main class="launcher-shell">
+      <header class="title-bar">
+        <div>
+          <p class="eyebrow">Ubuntu 24 便携环境</p>
+          <h1>Windows Image Run</h1>
+        </div>
+        <output id="statusBadge" class="status-badge" data-state="starting">连接中</output>
+      </header>
+
+      <section class="control-band" aria-labelledby="controlTitle">
+        <div class="section-heading">
+          <h2 id="controlTitle">运行控制</h2>
+          <p id="statusMessage">正在读取启动器状态。</p>
+        </div>
+
+        <div class="command-row">
+          <button id="startButton" class="primary-command" type="button">启动</button>
+          <button id="stopButton" type="button">停止</button>
+          <button id="refreshButton" type="button">刷新状态</button>
+        </div>
+      </section>
+
+      <section class="settings-band" aria-labelledby="resourceTitle">
+        <div class="section-heading">
+          <h2 id="resourceTitle">资源配置</h2>
+          <p>配置会在下一次启动 Ubuntu 环境时使用。</p>
+        </div>
+
+        <form id="resourceForm" class="resource-form">
+          <label>
+            <span>CPU 核心数</span>
+            <input id="cpuCoresInput" name="cpuCores" type="number" min="1" step="1" required />
+          </label>
+          <label>
+            <span>内存 MiB</span>
+            <input id="memoryMibInput" name="memoryMib" type="number" min="1024" step="256" required />
+          </label>
+          <button type="submit">保存配置</button>
+        </form>
+      </section>
+
+      <section class="path-band" aria-labelledby="pathTitle">
+        <div class="section-heading">
+          <h2 id="pathTitle">目录入口</h2>
+        </div>
+
+        <div class="command-row">
+          <button id="openLogsButton" type="button">打开日志目录</button>
+          <button id="openSharedButton" type="button">打开共享目录</button>
+        </div>
+      </section>
+
+      <output id="feedback" class="feedback" aria-live="polite"></output>
+    </main>
+
+    <script src="./scripts/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,199 @@
+/*
+ * 第一阶段 UI 是工作面板，不是宣传页。
+ * 颜色、尺寸和布局都保持克制，优先保证状态、控制和配置在窄窗口内可扫读。
+ */
+:root {
+  color-scheme: light;
+  --ink: #17202a;
+  --muted: #52606d;
+  --line: #c9d4df;
+  --surface: #f6f8fb;
+  --panel: #ffffff;
+  --accent: #146c94;
+  --accent-strong: #0d4f70;
+  --ok: #166534;
+  --warn: #975a16;
+  --error: #b42318;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  letter-spacing: 0;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+  padding: 8px 14px;
+}
+
+button:hover {
+  border-color: var(--accent);
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+button.primary-command {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+
+button.primary-command:hover {
+  background: var(--accent-strong);
+}
+
+.launcher-shell {
+  display: grid;
+  gap: 18px;
+  width: min(760px, calc(100vw - 32px));
+  margin: 28px auto;
+}
+
+.title-bar,
+.control-band,
+.settings-band,
+.path-band {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.title-bar {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.eyebrow {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+h1,
+h2,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  margin-bottom: 0;
+  font-size: 30px;
+}
+
+h2 {
+  margin-bottom: 5px;
+  font-size: 18px;
+}
+
+.status-badge {
+  min-width: 86px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.status-badge[data-state="stopped"] {
+  color: var(--muted);
+}
+
+.status-badge[data-state="running"] {
+  border-color: #86c89a;
+  color: var(--ok);
+}
+
+.status-badge[data-state="starting"] {
+  border-color: #e7bd77;
+  color: var(--warn);
+}
+
+.status-badge[data-state="failed"] {
+  border-color: #ef9a94;
+  color: var(--error);
+}
+
+.section-heading p {
+  margin-bottom: 14px;
+  color: var(--muted);
+}
+
+.command-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.resource-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 12px;
+}
+
+label {
+  display: grid;
+  gap: 6px;
+}
+
+label span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+input {
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 10px;
+  color: var(--ink);
+}
+
+.feedback {
+  min-height: 24px;
+  color: var(--muted);
+}
+
+.feedback[data-kind="error"] {
+  color: var(--error);
+}
+
+@media (max-width: 620px) {
+  .launcher-shell {
+    width: calc(100vw - 20px);
+    margin: 10px auto;
+  }
+
+  .title-bar {
+    flex-direction: column;
+  }
+
+  .resource-form {
+    grid-template-columns: 1fr;
+  }
+}
