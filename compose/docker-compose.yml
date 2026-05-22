@@ -1,13 +1,17 @@
-# 第一阶段固定 compose 入口。
-# 发布时替换为你的业务 compose；启动器和 Docker Host 只读取这个固定路径。
-#
-# 业务 Web 服务需要在 Docker Host 内暴露到 8080，启动器会把
-# Windows 127.0.0.1:18080 固定转发到 Docker Host 8080。
-#
-# 示例：
-# services:
-#   web:
-#     image: your-image:latest
-#     ports:
-#       - "8080:80"
-services: {}
+services:
+  translateservice:
+    image: xnx3/translateservice:latest
+    container_name: translateservice
+    environment:
+      TZ: Asia/Shanghai
+      APP_RUNTIME_MODE: container
+    ports:
+      - "8080:8080"
+    volumes:
+      - /mnt/windows-image-run/shared/service/logs:/mnt/service/logs
+      - /mnt/windows-image-run/shared/service/cache:/mnt/service/cache
+      - /mnt/windows-image-run/shared/service/config.properties:/mnt/service/config.properties
+      - /mnt/windows-image-run/shared/service/domain.json:/mnt/service/domain.json
+      - /mnt/windows-image-run/shared/service/data:/mnt/service/data
+      - /mnt/windows-image-run/shared/redis/datafile:/mnt/redis/datafile
+    restart: always
