@@ -1,0 +1,179 @@
+use std::env;
+use std::error::Error;
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+/// 便携包内所有运行时路径的唯一解析入口。
+///
+/// 第一阶段要求便携包可以被移动或重命名，因此代码里不能散落
+/// `H:\...`、`C:\...` 这类绝对路径，也不能让 UI 传入任意主机路径。
+/// 后续模块需要运行时目录时都应从这里取路径，确保根目录推导规则
+/// 只有一处，出问题时也只需要追踪这一处。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortablePaths {
+    root: PathBuf,
+}
+
+impl PortablePaths {
+    /// 根据当前启动器可执行文件位置推导便携包根目录。
+    ///
+    /// Windows 发布形态中启动器位于便携包根目录，例如：
+    /// `windows_image_run/launcher.exe`。因此可执行文件父目录就是根目录。
+    pub fn from_current_exe() -> Result<Self, PortablePathError> {
+        let exe_path = env::current_exe().map_err(PortablePathError::CurrentExe)?;
+        Self::from_exe_path(exe_path)
+    }
+
+    /// 从指定可执行文件路径推导便携包根目录。
+    ///
+    /// 这个函数主要用于测试和后续启动器自检。它不做 canonicalize，
+    /// 因为第一阶段的核心约束是相对便携包根目录组织路径，而不是
+    /// 在解析阶段访问文件系统。实际文件是否存在由启动前诊断负责。
+    pub fn from_exe_path(exe_path: impl AsRef<Path>) -> Result<Self, PortablePathError> {
+        let exe_path = exe_path.as_ref();
+        let root = exe_path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .ok_or_else(|| PortablePathError::ExeHasNoParent {
+                exe_path: exe_path.to_path_buf(),
+            })?;
+
+        Ok(Self {
+            root: root.to_path_buf(),
+        })
+    }
+
+    /// 便携包根目录。
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// 内置 Chromium 目录。
+    pub fn chromium_dir(&self) -> PathBuf {
+        self.join(["runtime", "chromium"])
+    }
+
+    /// 内置 QEMU 目录。
+    pub fn qemu_dir(&self) -> PathBuf {
+        self.join(["runtime", "qemu"])
+    }
+
+    /// QEMU 固件目录。
+    pub fn firmware_dir(&self) -> PathBuf {
+        self.join(["runtime", "firmware"])
+    }
+
+    /// 第一阶段固定基础镜像路径。
+    pub fn base_image(&self) -> PathBuf {
+        self.join(["images", "base", "ubuntu-24-desktop.qcow2"])
+    }
+
+    /// 第一阶段固定用户 overlay 路径。
+    pub fn overlay_image(&self) -> PathBuf {
+        self.join(["images", "overlay", "user.qcow2"])
+    }
+
+    /// 唯一允许暴露给 Linux 环境的主机共享目录。
+    pub fn shared_dir(&self) -> PathBuf {
+        self.join(["shared"])
+    }
+
+    /// 启动器配置目录。
+    pub fn config_dir(&self) -> PathBuf {
+        self.join(["data", "config"])
+    }
+
+    /// 启动器运行状态目录。
+    pub fn state_dir(&self) -> PathBuf {
+        self.join(["data", "state"])
+    }
+
+    /// 启动器日志目录。
+    pub fn logs_dir(&self) -> PathBuf {
+        self.join(["logs"])
+    }
+
+    fn join<const N: usize>(&self, segments: [&str; N]) -> PathBuf {
+        let mut path = self.root.clone();
+        for segment in segments {
+            path.push(segment);
+        }
+        path
+    }
+}
+
+/// 便携路径解析失败原因。
+#[derive(Debug)]
+pub enum PortablePathError {
+    /// 无法读取当前进程可执行文件路径。
+    CurrentExe(std::io::Error),
+    /// 可执行文件路径没有父目录，无法推导便携包根目录。
+    ExeHasNoParent { exe_path: PathBuf },
+}
+
+impl fmt::Display for PortablePathError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CurrentExe(error) => {
+                write!(formatter, "无法读取当前启动器路径：{error}")
+            }
+            Self::ExeHasNoParent { exe_path } => write!(
+                formatter,
+                "启动器路径没有父目录，无法推导便携包根目录：{}",
+                exe_path.display()
+            ),
+        }
+    }
+}
+
+impl Error for PortablePathError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::CurrentExe(error) => Some(error),
+            Self::ExeHasNoParent { .. } => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PortablePathError, PortablePaths};
+    use std::path::PathBuf;
+
+    #[test]
+    fn derives_root_from_launcher_path() {
+        let root = PathBuf::from(r"C:\portable bundle");
+        let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
+
+        assert_eq!(paths.root(), root.as_path());
+    }
+
+    #[test]
+    fn resolves_all_runtime_paths_from_portable_root() {
+        let root = PathBuf::from(r"C:\portable bundle");
+        let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
+
+        assert_eq!(paths.chromium_dir(), root.join(r"runtime\chromium"));
+        assert_eq!(paths.qemu_dir(), root.join(r"runtime\qemu"));
+        assert_eq!(paths.firmware_dir(), root.join(r"runtime\firmware"));
+        assert_eq!(
+            paths.base_image(),
+            root.join(r"images\base\ubuntu-24-desktop.qcow2")
+        );
+        assert_eq!(
+            paths.overlay_image(),
+            root.join(r"images\overlay\user.qcow2")
+        );
+        assert_eq!(paths.shared_dir(), root.join("shared"));
+        assert_eq!(paths.config_dir(), root.join(r"data\config"));
+        assert_eq!(paths.state_dir(), root.join(r"data\state"));
+        assert_eq!(paths.logs_dir(), root.join("logs"));
+    }
+
+    #[test]
+    fn rejects_launcher_path_without_parent() {
+        let error = PortablePaths::from_exe_path("launcher.exe").unwrap_err();
+
+        assert!(matches!(error, PortablePathError::ExeHasNoParent { .. }));
+    }
+}
