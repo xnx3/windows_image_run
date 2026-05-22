@@ -49,6 +49,7 @@ pub fn run_startup_diagnostics(
     check_file("QEMU 可执行文件", paths.qemu_executable(), &mut issues);
     check_file("Ubuntu 24 基础镜像", paths.base_image(), &mut issues);
     check_directory("overlay 目录", paths.overlay_dir(), &mut issues);
+    check_qemu_img_when_overlay_missing(paths, &mut issues);
     check_directory("固定共享目录", paths.shared_dir(), &mut issues);
     check_resource_config(resource_config, &mut issues);
 
@@ -100,6 +101,14 @@ fn check_directory(label: &'static str, path: PathBuf, issues: &mut Vec<Diagnost
             suggestion: format!("请移除同名文件，并让启动器重新创建{label}。"),
         });
     }
+}
+
+fn check_qemu_img_when_overlay_missing(paths: &PortablePaths, issues: &mut Vec<DiagnosticIssue>) {
+    if paths.overlay_image().is_file() {
+        return;
+    }
+
+    check_file("qemu-img 可执行文件", paths.qemu_img_executable(), issues);
 }
 
 fn check_resource_config(resource_config: ResourceConfig, issues: &mut Vec<DiagnosticIssue>) {
@@ -238,6 +247,13 @@ mod tests {
                 ..
             }
         )));
+        assert!(report.issues().iter().any(|issue| matches!(
+            issue,
+            DiagnosticIssue::MissingFile {
+                label: "qemu-img 可执行文件",
+                ..
+            }
+        )));
         remove_test_root(&root);
     }
 
@@ -249,12 +265,35 @@ mod tests {
         fs::create_dir_all(root.join(r"images\overlay")).unwrap();
         fs::create_dir_all(root.join("shared")).unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
+        fs::write(root.join(r"runtime\qemu\qemu-img.exe"), b"stub").unwrap();
         fs::write(root.join(r"images\base\ubuntu-24-desktop.qcow2"), b"stub").unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
 
         let report = run_startup_diagnostics(&paths, ResourceConfig::default());
 
         assert!(report.is_ok(), "诊断应通过，实际问题：{}", report.summary());
+        remove_test_root(&root);
+    }
+
+    #[test]
+    fn does_not_require_qemu_img_when_overlay_already_exists() {
+        let root = test_root("overlay_exists");
+        fs::create_dir_all(root.join(r"runtime\qemu")).unwrap();
+        fs::create_dir_all(root.join(r"images\base")).unwrap();
+        fs::create_dir_all(root.join(r"images\overlay")).unwrap();
+        fs::create_dir_all(root.join("shared")).unwrap();
+        fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
+        fs::write(root.join(r"images\base\ubuntu-24-desktop.qcow2"), b"stub").unwrap();
+        fs::write(root.join(r"images\overlay\user.qcow2"), b"stub").unwrap();
+        let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
+
+        let report = run_startup_diagnostics(&paths, ResourceConfig::default());
+
+        assert!(
+            report.is_ok(),
+            "overlay 已存在时不应要求 qemu-img，实际问题：{}",
+            report.summary()
+        );
         remove_test_root(&root);
     }
 
