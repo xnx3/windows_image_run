@@ -73,6 +73,11 @@ impl PortablePaths {
         self.join(["images", "overlay", "user.qcow2"])
     }
 
+    /// 用户 overlay 所在目录。
+    pub fn overlay_dir(&self) -> PathBuf {
+        self.join(["images", "overlay"])
+    }
+
     /// 唯一允许暴露给 Linux 环境的主机共享目录。
     pub fn shared_dir(&self) -> PathBuf {
         self.join(["shared"])

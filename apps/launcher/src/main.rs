@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 
+pub mod bootstrap;
 pub mod portable_paths;
 
+use bootstrap::ensure_writable_dirs;
 use portable_paths::PortablePaths;
 
 /// 启动器第一阶段入口。
@@ -17,6 +19,11 @@ fn main() {
             std::process::exit(1);
         }
     };
+
+    if let Err(error) = ensure_writable_dirs(&paths) {
+        eprintln!("启动器目录初始化失败：{error}");
+        std::process::exit(1);
+    }
 
     println!("便携包根目录：{}", paths.root().display());
 }
