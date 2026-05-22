@@ -2,6 +2,7 @@
 
 pub mod bootstrap;
 pub mod portable_paths;
+pub mod resource_config;
 
 use bootstrap::ensure_writable_dirs;
 use portable_paths::PortablePaths;
