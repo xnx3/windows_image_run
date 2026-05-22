@@ -388,7 +388,7 @@ Docker Host qcow2 需要预装 Docker Engine、compose 能力和自动启动脚�
 
 应对：
 
-- 固定 Chromium 版本。
+- 固定 Chromium 版本。当前本地运行时使用 `Hibbiki.Chromium 148.0.7778.179`，通过 `winget install --id Hibbiki.Chromium -e` 安装后复制 `C:\Users\Administrator\AppData\Local\Chromium\Application\*` 到 `runtime/chromium/`。
 - 在发布文档中记录 Chromium 信息。
 - 后续再评估安装包模式或系统 WebView2 模式。
 
