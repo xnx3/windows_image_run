@@ -48,6 +48,7 @@
 
 - 基础镜像：随包预置可启动的 Linux Docker Host qcow2。
 - 文件位置：`images/base/docker-host.qcow2`。
+- 首次初始化配置：`images/base/docker-host-seed.iso`。
 - 基础镜像职责：启动 Linux、启动 Docker Engine、自动加载容器镜像、自动执行 docker compose。
 - 默认使用 QEMU TCG，避免依赖 BIOS 虚拟化开关和管理员权限。
 - 使用 user-mode network。
@@ -192,6 +193,7 @@ windows_image_run/
   images/
     base/
       docker-host.qcow2
+      docker-host-seed.iso
     overlay/
       user.qcow2
   compose/
@@ -224,7 +226,7 @@ windows_image_run/
 6. 接入 Docker Host 基础镜像、overlay、固定 compose/container-images/shared 目录。
 7. 补齐诊断、停止、崩溃处理、日志和第一阶段测试矩阵。
 
-拿到 QEMU、qemu-img、Docker Host 基础镜像、Docker 镜像 tar 和 `docker-compose.yml` 后，可以先运行：
+拿到 QEMU、qemu-img、Docker Host 基础镜像、Docker Host 初始化 seed ISO、Docker 镜像 tar 和 `docker-compose.yml` 后，可以先运行：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/check-runtime-layout.ps1

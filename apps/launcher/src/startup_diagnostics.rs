@@ -60,6 +60,11 @@ fn run_startup_diagnostics_with_port_check(
     check_target_platform(&mut issues);
     check_file("QEMU 可执行文件", paths.qemu_executable(), &mut issues);
     check_base_image(paths.base_image(), &mut issues);
+    check_file(
+        "Docker Host 初始化 seed ISO",
+        paths.docker_host_seed_image(),
+        &mut issues,
+    );
     check_file("docker-compose.yml", paths.compose_file(), &mut issues);
     check_container_images(paths.container_images_dir(), &mut issues);
     check_directory("overlay 目录", paths.overlay_dir(), &mut issues);
@@ -377,6 +382,13 @@ mod tests {
         assert!(report.issues().iter().any(|issue| matches!(
             issue,
             DiagnosticIssue::MissingFile {
+                label: "Docker Host 初始化 seed ISO",
+                ..
+            }
+        )));
+        assert!(report.issues().iter().any(|issue| matches!(
+            issue,
+            DiagnosticIssue::MissingFile {
                 label: "qemu-img 可执行文件",
                 ..
             }
@@ -396,6 +408,7 @@ mod tests {
         fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-img.exe"), b"stub").unwrap();
         write_qcow2_stub(root.join(r"images\base\docker-host.qcow2"));
+        fs::write(root.join(r"images\base\docker-host-seed.iso"), b"stub").unwrap();
         fs::write(root.join(r"compose\docker-compose.yml"), b"services: {}").unwrap();
         fs::write(root.join(r"container-images\app.tar"), b"stub").unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
@@ -418,6 +431,7 @@ mod tests {
         fs::create_dir_all(root.join("shared")).unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
         write_qcow2_stub(root.join(r"images\base\docker-host.qcow2"));
+        fs::write(root.join(r"images\base\docker-host-seed.iso"), b"stub").unwrap();
         fs::write(root.join(r"images\overlay\user.qcow2"), b"stub").unwrap();
         fs::write(root.join(r"compose\docker-compose.yml"), b"services: {}").unwrap();
         fs::write(root.join(r"container-images\app.tar"), b"stub").unwrap();
@@ -446,6 +460,7 @@ mod tests {
         fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-img.exe"), b"stub").unwrap();
         fs::write(root.join(r"images\base\docker-host.qcow2"), b"docker tar").unwrap();
+        fs::write(root.join(r"images\base\docker-host-seed.iso"), b"stub").unwrap();
         fs::write(root.join(r"compose\docker-compose.yml"), b"services: {}").unwrap();
         fs::write(root.join(r"container-images\app.tar"), b"stub").unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
@@ -475,6 +490,7 @@ mod tests {
         fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-img.exe"), b"stub").unwrap();
         write_qcow2_stub(root.join(r"images\base\docker-host.qcow2"));
+        fs::write(root.join(r"images\base\docker-host-seed.iso"), b"stub").unwrap();
         fs::write(root.join(r"compose\docker-compose.yml"), b"services: {}").unwrap();
         fs::write(root.join(r"container-images\app.tar"), b"stub").unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();

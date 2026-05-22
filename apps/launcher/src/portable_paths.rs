@@ -81,6 +81,16 @@ impl PortablePaths {
         self.join(["images", "base", "docker-host.qcow2"])
     }
 
+    /// Docker Host 首次初始化 seed ISO。
+    ///
+    /// `docker-host.qcow2` 保持为通用 Ubuntu cloud 基础盘时，需要通过
+    /// 这个固定 seed ISO 注入 cloud-init 配置，完成 Docker 安装和
+    /// 自动 compose 服务注册。路径仍固定在便携包内部，避免 UI 或用户
+    /// 输入任意初始化脚本路径。
+    pub fn docker_host_seed_image(&self) -> PathBuf {
+        self.join(["images", "base", "docker-host-seed.iso"])
+    }
+
     /// 第一阶段固定用户 overlay 路径。
     pub fn overlay_image(&self) -> PathBuf {
         self.join(["images", "overlay", "user.qcow2"])
@@ -215,6 +225,10 @@ mod tests {
         assert_eq!(
             paths.base_image(),
             root.join(r"images\base\docker-host.qcow2")
+        );
+        assert_eq!(
+            paths.docker_host_seed_image(),
+            root.join(r"images\base\docker-host-seed.iso")
         );
         assert_eq!(
             paths.overlay_image(),
