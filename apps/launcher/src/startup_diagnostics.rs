@@ -50,6 +50,8 @@ pub fn run_startup_diagnostics(
     check_target_platform(&mut issues);
     check_file("QEMU 可执行文件", paths.qemu_executable(), &mut issues);
     check_base_image(paths.base_image(), &mut issues);
+    check_file("docker-compose.yml", paths.compose_file(), &mut issues);
+    check_container_images(paths.container_images_dir(), &mut issues);
     check_directory("overlay 目录", paths.overlay_dir(), &mut issues);
     check_qemu_img_when_overlay_missing(paths, &mut issues);
     check_directory("固定共享目录", paths.shared_dir(), &mut issues);
@@ -89,9 +91,9 @@ fn check_file(label: &'static str, path: PathBuf, issues: &mut Vec<DiagnosticIss
 fn check_base_image(path: PathBuf, issues: &mut Vec<DiagnosticIssue>) {
     if !path.is_file() {
         issues.push(DiagnosticIssue::MissingFile {
-            label: "Ubuntu 24 基础镜像",
+            label: "Docker Host 基础镜像",
             path,
-            suggestion: "请确认发布包内包含 QEMU 可启动的 Ubuntu 24 桌面 qcow2 虚拟机磁盘。"
+            suggestion: "请确认发布包内包含 QEMU 可启动的 Linux Docker Host qcow2 虚拟机磁盘。"
                 .to_string(),
         });
         return;
@@ -103,6 +105,40 @@ fn check_base_image(path: PathBuf, issues: &mut Vec<DiagnosticIssue>) {
             suggestion:
                 "请提供 qcow2 虚拟机磁盘镜像；Docker 镜像、tar 包或 docker-compose 服务镜像不能直接用于 QEMU。"
                     .to_string(),
+        });
+    }
+}
+
+fn check_container_images(path: PathBuf, issues: &mut Vec<DiagnosticIssue>) {
+    if !path.is_dir() {
+        issues.push(DiagnosticIssue::MissingDirectory {
+            label: "Docker 镜像目录",
+            path,
+            suggestion:
+                "请创建 container-images 目录，并放入至少一个 docker save 导出的 .tar 文件。"
+                    .to_string(),
+        });
+        return;
+    }
+
+    let has_tar = std::fs::read_dir(&path)
+        .ok()
+        .into_iter()
+        .flat_map(|entries| entries.filter_map(Result::ok))
+        .any(|entry| {
+            entry.path().is_file()
+                && entry
+                    .path()
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("tar"))
+        });
+
+    if !has_tar {
+        issues.push(DiagnosticIssue::MissingContainerImage {
+            path,
+            suggestion: "请使用 docker save 导出业务镜像 tar，并放入 container-images/。"
+                .to_string(),
         });
     }
 }
@@ -177,6 +213,8 @@ pub enum DiagnosticIssue {
     },
     /// 基础镜像存在，但不是 qcow2 虚拟机磁盘。
     InvalidBaseImageFormat { path: PathBuf, suggestion: String },
+    /// Docker 镜像 tar 缺失。
+    MissingContainerImage { path: PathBuf, suggestion: String },
     /// 资源配置状态异常。
     InvalidResourceConfig { message: String, suggestion: String },
 }
@@ -190,6 +228,7 @@ impl DiagnosticIssue {
             | Self::MissingDirectory { suggestion, .. }
             | Self::NotDirectory { suggestion, .. }
             | Self::InvalidBaseImageFormat { suggestion, .. }
+            | Self::MissingContainerImage { suggestion, .. }
             | Self::InvalidResourceConfig { suggestion, .. } => suggestion,
         }
     }
@@ -200,7 +239,8 @@ impl DiagnosticIssue {
             Self::MissingFile { path, .. }
             | Self::MissingDirectory { path, .. }
             | Self::NotDirectory { path, .. }
-            | Self::InvalidBaseImageFormat { path, .. } => Some(path),
+            | Self::InvalidBaseImageFormat { path, .. }
+            | Self::MissingContainerImage { path, .. } => Some(path),
             Self::UnsupportedPlatform { .. } | Self::InvalidResourceConfig { .. } => None,
         }
     }
@@ -251,6 +291,11 @@ impl fmt::Display for DiagnosticIssue {
                 "基础镜像不是 qcow2 虚拟机磁盘：{}。建议：{suggestion}",
                 path.display()
             ),
+            Self::MissingContainerImage { path, suggestion } => write!(
+                formatter,
+                "Docker 镜像 tar 缺失：{}。建议：{suggestion}",
+                path.display()
+            ),
         }
     }
 }
@@ -269,6 +314,7 @@ mod tests {
         let root = test_root("missing_files");
         fs::create_dir_all(root.join(r"images\overlay")).unwrap();
         fs::create_dir_all(root.join("shared")).unwrap();
+        fs::create_dir_all(root.join("container-images")).unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
 
         let report = run_startup_diagnostics(&paths, ResourceConfig::default());
@@ -284,7 +330,7 @@ mod tests {
         assert!(report.issues().iter().any(|issue| matches!(
             issue,
             DiagnosticIssue::MissingFile {
-                label: "Ubuntu 24 基础镜像",
+                label: "Docker Host 基础镜像",
                 ..
             }
         )));
@@ -304,10 +350,14 @@ mod tests {
         fs::create_dir_all(root.join(r"runtime\qemu")).unwrap();
         fs::create_dir_all(root.join(r"images\base")).unwrap();
         fs::create_dir_all(root.join(r"images\overlay")).unwrap();
+        fs::create_dir_all(root.join("compose")).unwrap();
+        fs::create_dir_all(root.join("container-images")).unwrap();
         fs::create_dir_all(root.join("shared")).unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-img.exe"), b"stub").unwrap();
-        write_qcow2_stub(root.join(r"images\base\ubuntu-24-desktop.qcow2"));
+        write_qcow2_stub(root.join(r"images\base\docker-host.qcow2"));
+        fs::write(root.join(r"compose\docker-compose.yml"), b"services: {}").unwrap();
+        fs::write(root.join(r"container-images\app.tar"), b"stub").unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
 
         let report = run_startup_diagnostics(&paths, ResourceConfig::default());
@@ -322,10 +372,14 @@ mod tests {
         fs::create_dir_all(root.join(r"runtime\qemu")).unwrap();
         fs::create_dir_all(root.join(r"images\base")).unwrap();
         fs::create_dir_all(root.join(r"images\overlay")).unwrap();
+        fs::create_dir_all(root.join("compose")).unwrap();
+        fs::create_dir_all(root.join("container-images")).unwrap();
         fs::create_dir_all(root.join("shared")).unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
-        write_qcow2_stub(root.join(r"images\base\ubuntu-24-desktop.qcow2"));
+        write_qcow2_stub(root.join(r"images\base\docker-host.qcow2"));
         fs::write(root.join(r"images\overlay\user.qcow2"), b"stub").unwrap();
+        fs::write(root.join(r"compose\docker-compose.yml"), b"services: {}").unwrap();
+        fs::write(root.join(r"container-images\app.tar"), b"stub").unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
 
         let report = run_startup_diagnostics(&paths, ResourceConfig::default());
@@ -344,14 +398,14 @@ mod tests {
         fs::create_dir_all(root.join(r"runtime\qemu")).unwrap();
         fs::create_dir_all(root.join(r"images\base")).unwrap();
         fs::create_dir_all(root.join(r"images\overlay")).unwrap();
+        fs::create_dir_all(root.join("compose")).unwrap();
+        fs::create_dir_all(root.join("container-images")).unwrap();
         fs::create_dir_all(root.join("shared")).unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-img.exe"), b"stub").unwrap();
-        fs::write(
-            root.join(r"images\base\ubuntu-24-desktop.qcow2"),
-            b"docker tar",
-        )
-        .unwrap();
+        fs::write(root.join(r"images\base\docker-host.qcow2"), b"docker tar").unwrap();
+        fs::write(root.join(r"compose\docker-compose.yml"), b"services: {}").unwrap();
+        fs::write(root.join(r"container-images\app.tar"), b"stub").unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
 
         let report = run_startup_diagnostics(&paths, ResourceConfig::default());

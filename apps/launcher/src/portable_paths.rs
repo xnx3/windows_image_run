@@ -76,9 +76,9 @@ impl PortablePaths {
         self.join(["runtime", "firmware"])
     }
 
-    /// 第一阶段固定基础镜像路径。
+    /// 第一阶段固定 Docker Host 基础镜像路径。
     pub fn base_image(&self) -> PathBuf {
-        self.join(["images", "base", "ubuntu-24-desktop.qcow2"])
+        self.join(["images", "base", "docker-host.qcow2"])
     }
 
     /// 第一阶段固定用户 overlay 路径。
@@ -94,6 +94,21 @@ impl PortablePaths {
     /// 唯一允许暴露给 Linux 环境的主机共享目录。
     pub fn shared_dir(&self) -> PathBuf {
         self.join(["shared"])
+    }
+
+    /// 固定 compose 目录。
+    pub fn compose_dir(&self) -> PathBuf {
+        self.join(["compose"])
+    }
+
+    /// 固定 docker-compose.yml 路径。
+    pub fn compose_file(&self) -> PathBuf {
+        self.join(["compose", "docker-compose.yml"])
+    }
+
+    /// 固定 Docker 镜像 tar 目录。
+    pub fn container_images_dir(&self) -> PathBuf {
+        self.join(["container-images"])
     }
 
     /// 启动器配置目录。
@@ -199,13 +214,19 @@ mod tests {
         assert_eq!(paths.firmware_dir(), root.join(r"runtime\firmware"));
         assert_eq!(
             paths.base_image(),
-            root.join(r"images\base\ubuntu-24-desktop.qcow2")
+            root.join(r"images\base\docker-host.qcow2")
         );
         assert_eq!(
             paths.overlay_image(),
             root.join(r"images\overlay\user.qcow2")
         );
         assert_eq!(paths.shared_dir(), root.join("shared"));
+        assert_eq!(paths.compose_dir(), root.join("compose"));
+        assert_eq!(
+            paths.compose_file(),
+            root.join(r"compose\docker-compose.yml")
+        );
+        assert_eq!(paths.container_images_dir(), root.join("container-images"));
         assert_eq!(paths.config_dir(), root.join(r"data\config"));
         assert_eq!(paths.state_dir(), root.join(r"data\state"));
         assert_eq!(paths.logs_dir(), root.join("logs"));

@@ -20,6 +20,8 @@ impl QemuCommand {
     /// 根据便携路径和资源配置生成第一阶段 QEMU 命令。
     pub fn build(paths: &PortablePaths, resource_config: ResourceConfig) -> Self {
         let overlay_image = paths.overlay_image();
+        let compose_dir = paths.compose_dir();
+        let container_images_dir = paths.container_images_dir();
         let shared_dir = paths.shared_dir();
 
         let args = vec![
@@ -37,6 +39,16 @@ impl QemuCommand {
             format!(
                 "file={},if=virtio,format=qcow2,cache=writeback",
                 overlay_image.display()
+            ),
+            "-virtfs".to_string(),
+            format!(
+                "local,path={},mount_tag=compose,security_model=none,id=compose0",
+                compose_dir.display()
+            ),
+            "-virtfs".to_string(),
+            format!(
+                "local,path={},mount_tag=container_images,security_model=none,id=container_images0",
+                container_images_dir.display()
             ),
             "-virtfs".to_string(),
             format!(
@@ -94,7 +106,15 @@ mod tests {
         assert!(!command
             .args()
             .iter()
-            .any(|arg| arg.contains(r"images\base\ubuntu-24-desktop.qcow2")));
+            .any(|arg| arg.contains(r"images\base\docker-host.qcow2")));
+        assert!(command
+            .args()
+            .iter()
+            .any(|arg| arg.contains("mount_tag=compose")));
+        assert!(command
+            .args()
+            .iter()
+            .any(|arg| arg.contains("mount_tag=container_images")));
         assert!(command
             .args()
             .iter()

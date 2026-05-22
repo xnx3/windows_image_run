@@ -195,7 +195,7 @@ mod tests {
         assert!(command
             .args()
             .iter()
-            .any(|arg| arg.contains(r"images\base\ubuntu-24-desktop.qcow2")));
+            .any(|arg| arg.contains(r"images\base\docker-host.qcow2")));
         assert!(command
             .args()
             .iter()
