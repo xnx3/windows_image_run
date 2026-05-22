@@ -19,7 +19,6 @@ pub struct QemuCommand {
 impl QemuCommand {
     /// 根据便携路径和资源配置生成第一阶段 QEMU 命令。
     pub fn build(paths: &PortablePaths, resource_config: ResourceConfig) -> Self {
-        let base_image = paths.base_image();
         let overlay_image = paths.overlay_image();
         let shared_dir = paths.shared_dir();
 
@@ -38,11 +37,6 @@ impl QemuCommand {
             format!(
                 "file={},if=virtio,format=qcow2,cache=writeback",
                 overlay_image.display()
-            ),
-            "-drive".to_string(),
-            format!(
-                "file={},if=none,format=qcow2,readonly=on,id=base0",
-                base_image.display()
             ),
             "-virtfs".to_string(),
             format!(
@@ -97,7 +91,7 @@ mod tests {
             .args()
             .iter()
             .any(|arg| arg.contains(r"images\overlay\user.qcow2")));
-        assert!(command
+        assert!(!command
             .args()
             .iter()
             .any(|arg| arg.contains(r"images\base\ubuntu-24-desktop.qcow2")));
