@@ -21,6 +21,8 @@ write_files:
       PACKAGE_BASE_URL="http://10.0.2.2:18081"
 
       mkdir -p "$COMPOSE_DIR" "$IMAGE_DIR" "$SHARED_DIR"
+      mkdir -p /mnt
+      ln -sfn "$ROOT" /mnt/windows-image-run
 
       download_file() {
         local url="$1"
