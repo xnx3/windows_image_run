@@ -11,7 +11,7 @@ pub const HOST_WEB_PORT: u16 = 18_080;
 /// Docker Host 内部承接业务 Web 服务的固定端口。
 pub const GUEST_WEB_PORT: u16 = 8080;
 
-/// Docker Host 内部数据导出服务端口。
+/// Docker Host 内部数据导出和诊断服务端口。
 pub const GUEST_EXPORT_PORT: u16 = 18_082;
 
 /// 第一阶段 QEMU 启动命令。
