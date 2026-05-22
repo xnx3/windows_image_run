@@ -3,6 +3,8 @@ use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use crate::qemu_command::QEMU_EXECUTABLE_NAME;
+
 /// 便携包内所有运行时路径的唯一解析入口。
 ///
 /// 第一阶段要求便携包可以被移动或重命名，因此代码里不能散落
@@ -56,6 +58,11 @@ impl PortablePaths {
     /// 内置 QEMU 目录。
     pub fn qemu_dir(&self) -> PathBuf {
         self.join(["runtime", "qemu"])
+    }
+
+    /// 第一阶段固定 QEMU 可执行文件路径。
+    pub fn qemu_executable(&self) -> PathBuf {
+        self.qemu_dir().join(QEMU_EXECUTABLE_NAME)
     }
 
     /// QEMU 固件目录。
@@ -175,6 +182,10 @@ mod tests {
 
         assert_eq!(paths.chromium_dir(), root.join(r"runtime\chromium"));
         assert_eq!(paths.qemu_dir(), root.join(r"runtime\qemu"));
+        assert_eq!(
+            paths.qemu_executable(),
+            root.join(r"runtime\qemu\qemu-system-x86_64.exe")
+        );
         assert_eq!(paths.firmware_dir(), root.join(r"runtime\firmware"));
         assert_eq!(
             paths.base_image(),

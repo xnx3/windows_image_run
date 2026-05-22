@@ -5,6 +5,7 @@ pub mod chromium_launcher;
 pub mod instance_lock;
 pub mod local_api;
 pub mod portable_paths;
+pub mod qemu_command;
 pub mod resource_config;
 
 use bootstrap::ensure_writable_dirs;
