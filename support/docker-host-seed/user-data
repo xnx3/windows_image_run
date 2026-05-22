@@ -37,8 +37,8 @@ write_files:
       systemctl start docker
 
       shopt -s nullglob
-      for image_tar in "$IMAGE_DIR"/*.tar; do
-        docker load -i "$image_tar"
+      for image_archive in "$IMAGE_DIR"/*.tar "$IMAGE_DIR"/*.tar.gz "$IMAGE_DIR"/*.tgz; do
+        docker load -i "$image_archive"
       done
 
       cd "$COMPOSE_DIR"

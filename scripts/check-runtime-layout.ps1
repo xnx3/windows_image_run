@@ -107,13 +107,18 @@ foreach ($check in $checks) {
 
 $imageTarDir = Join-Path $Root 'container-images'
 if (Test-Path -LiteralPath $imageTarDir -PathType Container) {
-    $tarFiles = Get-ChildItem -LiteralPath $imageTarDir -Filter '*.tar' -File -ErrorAction SilentlyContinue
-    if ($tarFiles.Count -eq 0) {
+    $imageArchives = @(
+        Get-ChildItem -LiteralPath $imageTarDir -Filter '*.tar' -File -ErrorAction SilentlyContinue
+        Get-ChildItem -LiteralPath $imageTarDir -Filter '*.tar.gz' -File -ErrorAction SilentlyContinue
+        Get-ChildItem -LiteralPath $imageTarDir -Filter '*.tgz' -File -ErrorAction SilentlyContinue
+    )
+
+    if ($imageArchives.Count -eq 0) {
         $failed = $true
-        Write-Host "[FAIL] Docker image tar files: $imageTarDir/*.tar"
+        Write-Host "[FAIL] Docker image archive files: $imageTarDir/*.tar, *.tar.gz, or *.tgz"
     }
     else {
-        Write-Host "[OK] Docker image tar files: $($tarFiles.Count)"
+        Write-Host "[OK] Docker image archive files: $($imageArchives.Count)"
     }
 }
 

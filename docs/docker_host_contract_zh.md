@@ -9,6 +9,8 @@ Docker Host 是 QEMU 里运行的最小 Linux 虚拟机。它不是业务环境�
 ```text
 compose/docker-compose.yml
 container-images/*.tar
+container-images/*.tar.gz
+container-images/*.tgz
 ```
 
 用户不需要进入 QEMU 镜像内部执行命令。
@@ -45,6 +47,8 @@ Docker Host 内部启动脚本必须按这些 mount tag 挂载目录，然后执
 
 ```text
 docker load -i container-images/*.tar
+docker load -i container-images/*.tar.gz
+docker load -i container-images/*.tgz
 docker compose -f compose/docker-compose.yml up
 ```
 
@@ -91,7 +95,7 @@ runtime/qemu/qemu-system-x86_64.exe
 runtime/qemu/qemu-img.exe
 images/base/docker-host.qcow2
 compose/docker-compose.yml
-container-images/*.tar
+container-images/*.tar 或 *.tar.gz 或 *.tgz
 shared/
 ```
 

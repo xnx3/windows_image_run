@@ -128,32 +128,34 @@ fn check_container_images(path: PathBuf, issues: &mut Vec<DiagnosticIssue>) {
             label: "Docker 镜像目录",
             path,
             suggestion:
-                "请创建 container-images 目录，并放入至少一个 docker save 导出的 .tar 文件。"
+                "请创建 container-images 目录，并放入至少一个 docker save 导出的 .tar 或 .tar.gz 文件。"
                     .to_string(),
         });
         return;
     }
 
-    let has_tar = std::fs::read_dir(&path)
+    let has_image_archive = std::fs::read_dir(&path)
         .ok()
         .into_iter()
         .flat_map(|entries| entries.filter_map(Result::ok))
-        .any(|entry| {
-            entry.path().is_file()
-                && entry
-                    .path()
-                    .extension()
-                    .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("tar"))
-        });
+        .any(|entry| entry.path().is_file() && is_supported_image_archive(&entry.path()));
 
-    if !has_tar {
+    if !has_image_archive {
         issues.push(DiagnosticIssue::MissingContainerImage {
             path,
-            suggestion: "请使用 docker save 导出业务镜像 tar，并放入 container-images/。"
+            suggestion: "请使用 docker save 导出业务镜像 tar，或提供 tar.gz 压缩后的镜像包，并放入 container-images/。"
                 .to_string(),
         });
     }
+}
+
+fn is_supported_image_archive(path: &Path) -> bool {
+    let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+
+    let file_name = file_name.to_ascii_lowercase();
+    file_name.ends_with(".tar") || file_name.ends_with(".tar.gz") || file_name.ends_with(".tgz")
 }
 
 fn has_qcow2_magic(path: &Path) -> bool {

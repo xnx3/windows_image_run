@@ -70,8 +70,8 @@ shared/
 约定：
 
 - `compose/docker-compose.yml` 是唯一 compose 文件入口。
-- `container-images/*.tar` 是用户用 `docker save` 导出的镜像 tar。
-- Docker Host 启动后负责加载 `container-images/*.tar`。
+- `container-images/*.tar`、`*.tar.gz` 或 `*.tgz` 是用户用 `docker save` 导出的镜像包。
+- Docker Host 启动后负责加载 `container-images/*.tar`、`*.tar.gz` 和 `*.tgz`。
 - Docker Host 加载完成后执行 `docker compose -f compose/docker-compose.yml up`。
 - `shared/` 是业务容器需要和 Windows 共享文件时使用的固定目录。
 - 第一阶段固定把 Windows `127.0.0.1:18080` 转发到 Docker Host `8080`，业务 Web 服务应在 Docker Host 内监听或映射到 `8080`。
@@ -83,6 +83,8 @@ shared/
 ```powershell
 docker build -t your-image:latest .
 docker save -o container-images/your-image.tar your-image:latest
+# 或者压缩后放入：
+# docker save your-image:latest | gzip > container-images/your-image.tar.gz
 ```
 
 `docker-compose.yml` 中的服务名可以自定，但 Web 服务需要映射到 Docker Host 的 `8080`，例如：

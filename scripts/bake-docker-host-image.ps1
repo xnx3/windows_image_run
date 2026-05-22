@@ -26,7 +26,10 @@ foreach ($required in @($qemu, $qemuImg, $oscdimg, $baseImage, $sourceUserData, 
 New-Item -ItemType Directory -Force -Path $workDir, $seedDir, (Split-Path -Parent $serialLog) | Out-Null
 Remove-Item -LiteralPath $buildSeed, $buildImage -Force -ErrorAction SilentlyContinue
 Copy-Item -LiteralPath $baseImage -Destination $buildImage -Force
-Copy-Item -LiteralPath $sourceMetaData -Destination (Join-Path $seedDir 'meta-data') -Force
+@"
+instance-id: windows-image-run-docker-host-bake-$(Get-Date -Format 'yyyyMMddHHmmss')
+local-hostname: windows-image-run
+"@ | Set-Content -LiteralPath (Join-Path $seedDir 'meta-data') -Encoding ascii
 Copy-Item -LiteralPath $sourceUserData -Destination (Join-Path $seedDir 'user-data') -Force
 
 Add-Content -LiteralPath (Join-Path $seedDir 'user-data') -Value @'

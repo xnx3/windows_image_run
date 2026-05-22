@@ -5,7 +5,7 @@
 第一阶段交付一个本地可运行的 Docker 化 Web 服务一键启动闭环：
 
 - 用户解压便携包。
-- 用户把 Docker 镜像 tar 放到 `container-images/`。
+- 用户把 Docker 镜像 tar、tar.gz 或 tgz 放到 `container-images/`。
 - 用户把 `docker-compose.yml` 放到 `compose/`。
 - 用户双击启动器。
 - 启动器打开随包内置 Chromium。
@@ -13,7 +13,7 @@
 - 用户在 UI 点击启动。
 - 后端启动 QEMU。
 - QEMU 运行随包预置的最小 Linux Docker Host。
-- Docker Host 自动加载 `container-images/*.tar`。
+- Docker Host 自动加载 `container-images/*.tar`、`*.tar.gz` 和 `*.tgz`。
 - Docker Host 自动执行 `compose/docker-compose.yml`。
 - 用户可以查看状态、停止 QEMU、查看日志。
 
@@ -41,7 +41,7 @@
 - Windows 11 x64。
 - QEMU 独立运行最小 Linux Docker Host。
 - Docker Host 内置 Docker Engine 和 compose 能力。
-- Docker Host 自动加载 `container-images/*.tar`。
+- Docker Host 自动加载 `container-images/*.tar`、`*.tar.gz` 和 `*.tgz`。
 - Docker Host 自动执行 `compose/docker-compose.yml`。
 - Windows `127.0.0.1:18080` 固定转发到 Docker Host `8080`。
 - 业务服务先按普通 Web 服务处理。
@@ -99,7 +99,7 @@ UI 不提供以下入口：
 - `images/base/docker-host.qcow2`：只读 Docker Host 基础镜像。
 - `images/overlay/user.qcow2`：Docker Host overlay。
 - `compose/docker-compose.yml`：唯一 compose 入口。
-- `container-images/*.tar`：用户提供的 Docker 镜像 tar。
+- `container-images/*.tar`、`*.tar.gz`、`*.tgz`：用户提供的 Docker 镜像包。
 - `shared/`：唯一暴露给业务容器的主机共享目录。
 - `data/config/`：启动器配置。
 - `data/state/`：启动器运行状态。
@@ -122,7 +122,7 @@ UI 不提供以下入口：
 - QEMU 文件是否存在。
 - Docker Host 基础镜像是否存在且为 qcow2。
 - `compose/docker-compose.yml` 是否存在。
-- `container-images/` 是否至少包含一个 `.tar`。
+- `container-images/` 是否至少包含一个 `.tar`、`.tar.gz` 或 `.tgz`。
 - overlay 是否可用。
 - `shared` 目录是否可读写。
 - CPU/内存配置是否合法。
@@ -138,7 +138,7 @@ Docker Host 镜像启动后必须按固定合同工作：
 - 挂载 `container-images/`。
 - 挂载 `shared/`。
 - 启动 Docker Engine。
-- 加载 `container-images/*.tar`。
+- 加载 `container-images/*.tar`、`*.tar.gz` 和 `*.tgz`。
 - 执行 `docker compose -f compose/docker-compose.yml up`。
 - 将 compose 日志输出到约定位置，供后续启动器读取。
 - 不要求用户 SSH、登录或进入 QEMU 内部操作。
@@ -157,7 +157,7 @@ Docker Host 镜像启动后必须按固定合同工作：
 - 双击启动器后能打开内置 HTML UI。
 - UI 能显示启动中、运行中、失败、已停止等状态。
 - 点击启动后能打开并运行 Docker Host。
-- Docker Host 能自动加载 `container-images/*.tar`。
+- Docker Host 能自动加载 `container-images/*.tar`、`*.tar.gz` 和 `*.tgz`。
 - Docker Host 能自动执行 `compose/docker-compose.yml`。
 - 用户不需要进入 QEMU 内部操作。
 - Web 服务能通过 Windows `127.0.0.1:18080` 访问。
