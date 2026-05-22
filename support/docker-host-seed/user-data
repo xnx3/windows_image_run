@@ -22,6 +22,9 @@ write_files:
 
       mkdir -p "$COMPOSE_DIR" "$IMAGE_DIR" "$SHARED_DIR"
       mkdir -p /mnt
+      if [ -e /mnt/windows-image-run ] && [ ! -L /mnt/windows-image-run ]; then
+        rm -rf /mnt/windows-image-run
+      fi
       ln -sfn "$ROOT" /mnt/windows-image-run
 
       download_file() {
@@ -172,5 +175,3 @@ runcmd:
   - systemctl enable docker
   - systemctl enable windows-image-run-export.service
   - systemctl enable windows-image-run.service
-  - systemctl start windows-image-run-export.service
-  - systemctl start windows-image-run.service
