@@ -9,8 +9,8 @@ const api = {
   stop: "/api/stop",
   resourceConfig: "/api/resource-config",
   openLogs: "/api/open-logs-dir",
-  openShared: "/api/open-shared-dir",
-  exportShared: "/api/export-shared-data",
+  openVolumes: "/api/open-volumes-dir",
+  exportVolumes: "/api/export-volumes-data",
 };
 
 const statusBadge = document.querySelector("#statusBadge");
@@ -25,8 +25,8 @@ const buttons = {
   stop: document.querySelector("#stopButton"),
   refresh: document.querySelector("#refreshButton"),
   openLogs: document.querySelector("#openLogsButton"),
-  openShared: document.querySelector("#openSharedButton"),
-  exportShared: document.querySelector("#exportSharedButton"),
+  openVolumes: document.querySelector("#openVolumesButton"),
+  exportVolumes: document.querySelector("#exportVolumesButton"),
 };
 
 function setBusy(element, busy) {
@@ -103,8 +103,8 @@ buttons.start.addEventListener("click", () => runCommand(buttons.start, api.star
 buttons.stop.addEventListener("click", () => runCommand(buttons.stop, api.stop, "已提交停止命令。"));
 buttons.refresh.addEventListener("click", refreshStatus);
 buttons.openLogs.addEventListener("click", () => runCommand(buttons.openLogs, api.openLogs, "已打开日志目录。"));
-buttons.openShared.addEventListener("click", () => runCommand(buttons.openShared, api.openShared, "已打开共享目录。"));
-buttons.exportShared.addEventListener("click", () => runCommand(buttons.exportShared, api.exportShared, "运行数据已导出。"));
+buttons.openVolumes.addEventListener("click", () => runCommand(buttons.openVolumes, api.openVolumes, "已打开 volumes 目录。"));
+buttons.exportVolumes.addEventListener("click", () => runCommand(buttons.exportVolumes, api.exportVolumes, "volumes 数据已导出。"));
 
 resourceForm.addEventListener("submit", async (event) => {
   event.preventDefault();
