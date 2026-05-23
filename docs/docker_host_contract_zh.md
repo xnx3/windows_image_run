@@ -54,6 +54,17 @@ docker compose -f compose/docker-compose.yml up
 
 具体挂载路径可以由 Docker Host 内部决定，但必须保持启动脚本和 mount tag 一致。
 
+为了兼容已经写好的 compose，Docker Host 启动脚本还会把 `shared/` 按 Linux 绝对路径结构发布到 Docker Host 内。`shared/` 下面的第一层目录对应 Linux 根目录下的同名目录，例如：
+
+```text
+shared/mnt/service/config.properties -> /mnt/service/config.properties
+shared/mnt/redis/database/           -> /mnt/redis/database/
+shared/mnt/redis/config.conf         -> /mnt/redis/config.conf
+shared/opt/app/config.yml            -> /opt/app/config.yml
+```
+
+如果目标路径已经被非兼容的普通文件或目录占用，启动脚本不会覆盖它，只会跳过该兼容路径。`/mnt/windows-image-run` 和 `/opt/windows-image-run` 是启动器保留路径，不允许通过 `shared/` 覆盖。
+
 ## 4. 用户业务约束
 
 第一阶段默认业务是普通 Web 服务：
