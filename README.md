@@ -238,7 +238,7 @@ restart.bat
 .\restart.bat
 ```
 
-`restart.bat` 会先停止当前便携包内已运行的启动器和 QEMU；如果已经启动，双击它就是重启。源码开发目录下如果还没有根目录 `windows-image-run-launcher.exe`，它会先执行 `cargo build -p windows-image-run-launcher`，再把构建产物复制到根目录启动，避免直接运行 `target/debug` 里的 exe 导致便携包根目录解析错误。
+`restart.bat` 会先停止当前便携包内已运行的启动器和 QEMU；如果已经启动，双击它就是重启。源码开发目录下只要存在 `apps/launcher/Cargo.toml`，它就会先执行 `cargo build -p windows-image-run-launcher`，再把构建产物复制到根目录启动，避免根目录旧 exe 继续使用已经废弃的目录规则。发布包不包含源码时，则直接启动根目录 `windows-image-run-launcher.exe`。
 
 启动器打开内置 UI 后点击“启动”。Docker Host 会启动 QEMU，加载 `docker-compose/images/` 下的镜像包，并执行 `docker-compose/docker-compose.yml`。
 
