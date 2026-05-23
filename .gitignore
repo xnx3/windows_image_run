@@ -15,8 +15,16 @@
 !/images/base/.gitkeep
 /images/overlay/*
 !/images/overlay/.gitkeep
+/docker-compose/images/*
+!/docker-compose/images/.gitkeep
+/docker-compose/volumes/*
+!/docker-compose/volumes/.gitkeep
+
+# 旧版本地运行资料目录已经不再作为主结构使用，但继续忽略，避免升级目录结构后
+# 用户机器上残留的大镜像包、配置文件或运行数据突然进入 Git 状态。
+/compose/
 /container-images/*
-!/container-images/.gitkeep
+/shared/*
 
 # compose 文件是用户业务入口，默认允许提交占位示例，实际发布包可替换。
 
