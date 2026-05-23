@@ -91,9 +91,32 @@ impl PortablePaths {
         self.join(["images", "overlay"])
     }
 
+    /// 业务 Docker Compose 项目根目录。
+    ///
+    /// compose 文件、离线镜像包和卷初始数据都从这个目录继续派生，避免多个顶层
+    /// 目录各自维护路径合同。
+    pub fn docker_compose_dir(&self) -> PathBuf {
+        self.join(["docker-compose"])
+    }
+
+    /// 业务 Compose 文件路径。
+    pub fn compose_file(&self) -> PathBuf {
+        self.join(["docker-compose", "docker-compose.yml"])
+    }
+
+    /// docker-compose/images 下的离线 Docker 镜像包目录。
+    pub fn compose_images_dir(&self) -> PathBuf {
+        self.join(["docker-compose", "images"])
+    }
+
+    /// docker-compose/volumes 下的卷初始数据目录。
+    pub fn compose_volumes_dir(&self) -> PathBuf {
+        self.join(["docker-compose", "volumes"])
+    }
+
     /// 唯一允许暴露给 Linux 环境的主机共享目录。
     pub fn shared_dir(&self) -> PathBuf {
-        self.join(["shared"])
+        self.compose_volumes_dir()
     }
 
     /// 从 Docker Host 导出的 shared 数据包目录。
@@ -103,17 +126,17 @@ impl PortablePaths {
 
     /// 固定 compose 目录。
     pub fn compose_dir(&self) -> PathBuf {
-        self.join(["compose"])
+        self.docker_compose_dir()
     }
 
     /// 固定 docker-compose.yml 路径。
-    pub fn compose_file(&self) -> PathBuf {
-        self.join(["compose", "docker-compose.yml"])
+    pub fn legacy_compose_file(&self) -> PathBuf {
+        self.compose_file()
     }
 
     /// 固定 Docker 镜像 tar 目录。
     pub fn container_images_dir(&self) -> PathBuf {
-        self.join(["container-images"])
+        self.compose_images_dir()
     }
 
     /// 启动器配置目录。
@@ -230,14 +253,20 @@ mod tests {
             paths.overlay_image(),
             root.join(r"images\overlay\user.qcow2")
         );
-        assert_eq!(paths.shared_dir(), root.join("shared"));
         assert_eq!(paths.exports_dir(), root.join("exports"));
-        assert_eq!(paths.compose_dir(), root.join("compose"));
+        assert_eq!(paths.docker_compose_dir(), root.join("docker-compose"));
         assert_eq!(
             paths.compose_file(),
-            root.join(r"compose\docker-compose.yml")
+            root.join(r"docker-compose\docker-compose.yml")
         );
-        assert_eq!(paths.container_images_dir(), root.join("container-images"));
+        assert_eq!(
+            paths.compose_images_dir(),
+            root.join(r"docker-compose\images")
+        );
+        assert_eq!(
+            paths.compose_volumes_dir(),
+            root.join(r"docker-compose\volumes")
+        );
         assert_eq!(paths.config_dir(), root.join(r"data\config"));
         assert_eq!(paths.state_dir(), root.join(r"data\state"));
         assert_eq!(paths.logs_dir(), root.join("logs"));
