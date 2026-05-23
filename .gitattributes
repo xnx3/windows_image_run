@@ -1,0 +1,3 @@
+# Windows batch scripts must keep CRLF line endings. cmd.exe can misparse LF-only
+# .bat files, especially around labels, comments, and long commands.
+*.bat text eol=crlf
