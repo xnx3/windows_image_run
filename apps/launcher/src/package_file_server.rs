@@ -107,29 +107,31 @@ fn route_get(
 ) -> Result<(), PackageFileServerError> {
     let path = target.split('?').next().unwrap_or("/");
     match path {
-        "/__manifest/container-images.txt" => {
+        "/__manifest/images.txt" => {
             let manifest = list_top_level_files(
-                &context.paths.container_images_dir(),
+                &context.paths.compose_images_dir(),
                 is_supported_image_archive,
             )?;
             write_text_response(stream, 200, "OK", &manifest)
         }
-        "/__manifest/shared-files.txt" => {
-            let manifest = list_recursive_files(&context.paths.shared_dir())?;
+        "/__manifest/volumes-files.txt" => {
+            let manifest = list_recursive_files(&context.paths.compose_volumes_dir())?;
             write_text_response(stream, 200, "OK", &manifest)
         }
-        "/__manifest/shared-dirs.txt" => {
-            let manifest = list_recursive_dirs(&context.paths.shared_dir())?;
+        "/__manifest/volumes-dirs.txt" => {
+            let manifest = list_recursive_dirs(&context.paths.compose_volumes_dir())?;
             write_text_response(stream, 200, "OK", &manifest)
         }
-        "/compose/docker-compose.yml" => serve_file(stream, context.paths.compose_file()),
-        _ if path.starts_with("/container-images/") => {
-            let relative = sanitize_relative_path(path.trim_start_matches("/container-images/"))?;
-            serve_file(stream, context.paths.container_images_dir().join(relative))
+        "/docker-compose/docker-compose.yml" => serve_file(stream, context.paths.compose_file()),
+        _ if path.starts_with("/docker-compose/images/") => {
+            let relative =
+                sanitize_relative_path(path.trim_start_matches("/docker-compose/images/"))?;
+            serve_file(stream, context.paths.compose_images_dir().join(relative))
         }
-        _ if path.starts_with("/shared/") => {
-            let relative = sanitize_relative_path(path.trim_start_matches("/shared/"))?;
-            serve_file(stream, context.paths.shared_dir().join(relative))
+        _ if path.starts_with("/docker-compose/volumes/") => {
+            let relative =
+                sanitize_relative_path(path.trim_start_matches("/docker-compose/volumes/"))?;
+            serve_file(stream, context.paths.compose_volumes_dir().join(relative))
         }
         _ => write_text_response(stream, 404, "Not Found", "not found"),
     }
