@@ -74,6 +74,7 @@ shared/
 - Docker Host 启动后负责加载 `container-images/*.tar`、`*.tar.gz` 和 `*.tgz`。
 - Docker Host 加载完成后执行 `docker compose -f compose/docker-compose.yml up`。
 - `shared/` 是业务容器需要和 Windows 共享文件时使用的固定目录。
+- 为兼容已有 compose，`shared/` 可按 Linux 绝对路径结构摆放，例如 `shared/mnt/service/config.properties` 会发布为 Docker Host 内的 `/mnt/service/config.properties`，`shared/opt/app/config.yml` 会发布为 `/opt/app/config.yml`。
 - 第一阶段固定把 Windows `127.0.0.1:18080` 转发到 Docker Host `8080`，业务 Web 服务应在 Docker Host 内监听或映射到 `8080`。
 
 第一阶段不支持 UI 选择任意 compose 文件、任意镜像目录或任意主机路径。
@@ -483,10 +484,13 @@ QEMU、Linux Docker Host、Docker Engine、Chromium 和业务镜像涉及许可�
 exports/shared-export-时间戳.tar.gz
 ```
 
-为了兼容既有 compose，Docker Host 内部仍保留 `/mnt/windows-image-run` 路径，它会指向实际运行目录 `/opt/windows-image-run`。业务 compose 可以继续使用：
+为了兼容既有 compose，Docker Host 内部仍保留 `/mnt/windows-image-run` 路径，它会指向实际运行目录 `/opt/windows-image-run`。另外，`shared/` 可以按 Linux 绝对路径结构发布到 Docker Host 内。业务 compose 可以继续使用：
 
 ```text
 /mnt/windows-image-run/shared/...
+shared/mnt/service/... -> /mnt/service/...
+shared/mnt/redis/...   -> /mnt/redis/...
+shared/opt/app/...     -> /opt/app/...
 ```
 
 首次启动会把 `container-images/` 中的镜像包传入 Docker Host 并执行 `docker load`。在纯 TCG 下，几百 MB 的镜像首次导入可能需要数分钟；后续状态会写入 overlay，重启会更快。
