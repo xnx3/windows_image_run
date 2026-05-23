@@ -114,29 +114,9 @@ impl PortablePaths {
         self.join(["docker-compose", "volumes"])
     }
 
-    /// 唯一允许暴露给 Linux 环境的主机共享目录。
-    pub fn shared_dir(&self) -> PathBuf {
-        self.compose_volumes_dir()
-    }
-
-    /// 从 Docker Host 导出的 shared 数据包目录。
+    /// 从 Docker Host 导出的 volumes 数据包目录。
     pub fn exports_dir(&self) -> PathBuf {
         self.join(["exports"])
-    }
-
-    /// 固定 compose 目录。
-    pub fn compose_dir(&self) -> PathBuf {
-        self.docker_compose_dir()
-    }
-
-    /// 固定 docker-compose.yml 路径。
-    pub fn legacy_compose_file(&self) -> PathBuf {
-        self.compose_file()
-    }
-
-    /// 固定 Docker 镜像 tar 目录。
-    pub fn container_images_dir(&self) -> PathBuf {
-        self.compose_images_dir()
     }
 
     /// 启动器配置目录。
