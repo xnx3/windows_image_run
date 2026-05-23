@@ -15,12 +15,12 @@ write_files:
       set -euo pipefail
 
       ROOT=/opt/windows-image-run
-      COMPOSE_DIR="$ROOT/compose"
-      IMAGE_DIR="$ROOT/container-images"
-      SHARED_DIR="$ROOT/shared"
+      COMPOSE_DIR="$ROOT/docker-compose"
+      IMAGE_DIR="$COMPOSE_DIR/images"
+      VOLUMES_DIR="$COMPOSE_DIR/volumes"
       PACKAGE_BASE_URL="http://10.0.2.2:18081"
 
-      mkdir -p "$COMPOSE_DIR" "$IMAGE_DIR" "$SHARED_DIR"
+      mkdir -p "$COMPOSE_DIR" "$IMAGE_DIR" "$VOLUMES_DIR"
       mkdir -p /mnt
       if [ -e /mnt/windows-image-run ] && [ ! -L /mnt/windows-image-run ]; then
         rm -rf /mnt/windows-image-run
@@ -35,34 +35,34 @@ write_files:
         curl --fail --silent --show-error --location --retry 30 --retry-delay 2 --connect-timeout 5 "$url" --output "$target"
       }
 
-      download_file "$PACKAGE_BASE_URL/compose/docker-compose.yml" "$COMPOSE_DIR/docker-compose.yml"
+      download_file "$PACKAGE_BASE_URL/docker-compose/docker-compose.yml" "$COMPOSE_DIR/docker-compose.yml"
 
-      curl --fail --silent --show-error --location --retry 30 --retry-delay 2 "$PACKAGE_BASE_URL/__manifest/container-images.txt" |
+      curl --fail --silent --show-error --location --retry 30 --retry-delay 2 "$PACKAGE_BASE_URL/__manifest/images.txt" |
         while IFS= read -r image_archive; do
           if [ -n "$image_archive" ]; then
-            download_file "$PACKAGE_BASE_URL/container-images/$image_archive" "$IMAGE_DIR/$image_archive"
+            download_file "$PACKAGE_BASE_URL/docker-compose/images/$image_archive" "$IMAGE_DIR/$image_archive"
           fi
         done
 
-      curl --fail --silent --show-error --location --retry 30 --retry-delay 2 "$PACKAGE_BASE_URL/__manifest/shared-files.txt" |
-        while IFS= read -r shared_file; do
-          if [ -n "$shared_file" ]; then
-            download_file "$PACKAGE_BASE_URL/shared/$shared_file" "$SHARED_DIR/$shared_file"
+      curl --fail --silent --show-error --location --retry 30 --retry-delay 2 "$PACKAGE_BASE_URL/__manifest/volumes-files.txt" |
+        while IFS= read -r volume_file; do
+          if [ -n "$volume_file" ]; then
+            download_file "$PACKAGE_BASE_URL/docker-compose/volumes/$volume_file" "$VOLUMES_DIR/$volume_file"
           fi
         done
-      curl --fail --silent --show-error --location --retry 30 --retry-delay 2 "$PACKAGE_BASE_URL/__manifest/shared-dirs.txt" |
-        while IFS= read -r shared_dir; do
-          if [ -n "$shared_dir" ]; then
-            mkdir -p "$SHARED_DIR/$shared_dir"
+      curl --fail --silent --show-error --location --retry 30 --retry-delay 2 "$PACKAGE_BASE_URL/__manifest/volumes-dirs.txt" |
+        while IFS= read -r volume_dir; do
+          if [ -n "$volume_dir" ]; then
+            mkdir -p "$VOLUMES_DIR/$volume_dir"
           fi
         done
-      chmod -R a+rwX "$SHARED_DIR"
+      chmod -R a+rwX "$VOLUMES_DIR"
 
-      # `shared/` mirrors Linux absolute paths for existing compose files.
-      # Example: shared/mnt/service/config.properties becomes /mnt/service/config.properties.
+      # `docker-compose/volumes/` mirrors Linux absolute paths for existing compose files.
+      # Example: volumes/mnt/service/config.properties becomes /mnt/service/config.properties.
       # The package runtime owns /mnt/windows-image-run and /opt/windows-image-run, so those
-      # paths are never published from shared data.
-      is_reserved_shared_target() {
+      # paths are never published from volumes data.
+      is_reserved_volume_target() {
         case "$1" in
           /mnt/windows-image-run|/mnt/windows-image-run/*|/opt/windows-image-run|/opt/windows-image-run/*)
             return 0
@@ -73,24 +73,24 @@ write_files:
         esac
       }
 
-      publish_shared_absolute_path() {
+      publish_volume_absolute_path() {
         local source_path="$1"
         local relative_path
         local target
         local parent
         local child
 
-        # Convert a downloaded shared path back to its Linux absolute target.
+        # Convert a downloaded volumes path back to its Linux absolute target.
         # Directories that already exist, such as /mnt or /opt, are traversed so their
         # children can be published without replacing the base system directory.
-        relative_path="${source_path#$SHARED_DIR/}"
+        relative_path="${source_path#$VOLUMES_DIR/}"
         if [ -z "$relative_path" ] || [ "$relative_path" = "$source_path" ]; then
           return
         fi
 
         target="/$relative_path"
-        if is_reserved_shared_target "$target"; then
-          echo "Skip reserved shared compatibility path $target." >&2
+        if is_reserved_volume_target "$target"; then
+          echo "Skip reserved volumes compatibility path $target." >&2
           return
         fi
 
@@ -110,24 +110,24 @@ write_files:
         if [ -d "$target" ] && [ -d "$source_path" ]; then
           shopt -s nullglob
           for child in "$source_path"/*; do
-            publish_shared_absolute_path "$child"
+            publish_volume_absolute_path "$child"
           done
           return
         fi
 
-        echo "Skip shared compatibility path $target because it already exists and is not a compatible directory or symlink." >&2
+        echo "Skip volumes compatibility path $target because it already exists and is not a compatible directory or symlink." >&2
       }
 
-      publish_shared_absolute_paths() {
-        local shared_entry
+      publish_volume_absolute_paths() {
+        local volume_entry
 
         shopt -s nullglob
-        for shared_entry in "$SHARED_DIR"/*; do
-          publish_shared_absolute_path "$shared_entry"
+        for volume_entry in "$VOLUMES_DIR"/*; do
+          publish_volume_absolute_path "$volume_entry"
         done
       }
 
-      publish_shared_absolute_paths
+      publish_volume_absolute_paths
 
       systemctl start docker
 
@@ -168,7 +168,7 @@ write_files:
       import tempfile
       import time
 
-      SHARED_DIR = "/opt/windows-image-run/shared"
+      VOLUMES_DIR = "/opt/windows-image-run/docker-compose/volumes"
       LISTEN = ("0.0.0.0", 18082)
 
       class Handler(http.server.BaseHTTPRequestHandler):
@@ -180,16 +180,16 @@ write_files:
                   self.send_error(404)
                   return
 
-              fd, archive_path = tempfile.mkstemp(prefix="windows-image-run-shared-", suffix=".tar.gz")
+              fd, archive_path = tempfile.mkstemp(prefix="windows-image-run-volumes-", suffix=".tar.gz")
               os.close(fd)
               try:
                   with tarfile.open(archive_path, "w:gz") as archive:
-                      archive.add(SHARED_DIR, arcname="shared")
+                      archive.add(VOLUMES_DIR, arcname="volumes")
 
                   self.send_response(200)
                   self.send_header("Content-Type", "application/gzip")
                   self.send_header("Content-Length", str(os.path.getsize(archive_path)))
-                  self.send_header("Content-Disposition", f'attachment; filename="shared-export-{int(time.time())}.tar.gz"')
+                  self.send_header("Content-Disposition", f'attachment; filename="volumes-export-{int(time.time())}.tar.gz"')
                   self.end_headers()
                   with open(archive_path, "rb") as archive:
                       shutil.copyfileobj(archive, self.wfile)
@@ -225,14 +225,14 @@ write_files:
               return
 
       if __name__ == "__main__":
-          os.makedirs(SHARED_DIR, exist_ok=True)
+          os.makedirs(VOLUMES_DIR, exist_ok=True)
           http.server.ThreadingHTTPServer(LISTEN, Handler).serve_forever()
   - path: /etc/systemd/system/windows-image-run-export.service
     permissions: '0644'
     owner: root:root
     content: |
       [Unit]
-      Description=Windows Image Run shared data export server
+      Description=Windows Image Run volumes data export server
       After=network.target
 
       [Service]
