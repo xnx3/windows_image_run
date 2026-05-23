@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 /// 同一便携包的单实例锁。
 ///
 /// 第一阶段禁止同一便携包多开，根本原因是多个 QEMU 同时使用同一个
-/// overlay 或 shared 目录会带来数据损坏风险。这里使用系统文件锁，
+/// overlay 或 docker-compose/volumes 目录会带来数据损坏风险。这里使用系统文件锁，
 /// 而不是手写 pid 文件判断：进程异常退出时，操作系统会释放文件锁，
 /// 旧的 lock 文件即使留在 `data/state` 中，也不会长期阻塞用户。
 #[derive(Debug)]
