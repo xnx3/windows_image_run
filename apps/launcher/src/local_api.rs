@@ -146,9 +146,11 @@ fn route_request(request: HttpRequest, context: &ApiContext) -> HttpResponse {
         ("PUT", "/api/resource-config") => save_resource_config(&request.body, context),
         ("POST", "/api/start") => start_qemu(context),
         ("POST", "/api/stop") => stop_qemu(context),
-        ("POST", "/api/export-shared-data") => export_shared_data(context),
+        ("POST", "/api/export-volumes-data") => export_volumes_data(context),
         ("POST", "/api/open-logs-dir") => open_dir(&context.paths.logs_dir(), "日志目录"),
-        ("POST", "/api/open-shared-dir") => open_dir(&context.paths.shared_dir(), "共享目录"),
+        ("POST", "/api/open-volumes-dir") => {
+            open_dir(&context.paths.compose_volumes_dir(), "Docker volumes 目录")
+        }
         _ => json_response(
             404,
             json!({
@@ -427,14 +429,14 @@ fn stop_qemu(context: &ApiContext) -> HttpResponse {
     )
 }
 
-fn export_shared_data(context: &ApiContext) -> HttpResponse {
+fn export_volumes_data(context: &ApiContext) -> HttpResponse {
     match context.state.lock() {
         Ok(mut state) => {
             if refresh_runtime_state(context, &mut state) != RuntimeState::Running {
                 return json_response(
                     409,
                     json!({
-                        "message": "QEMU 未运行，无法导出虚拟机内 shared 数据。"
+                        "message": "QEMU 未运行，无法导出虚拟机内 volumes 数据。"
                     }),
                 );
             }
@@ -443,30 +445,30 @@ fn export_shared_data(context: &ApiContext) -> HttpResponse {
             return json_response(
                 500,
                 json!({
-                    "message": "启动器状态不可用，无法导出 shared 数据。"
+                    "message": "启动器状态不可用，无法导出 volumes 数据。"
                 }),
             )
         }
     }
 
-    match download_shared_export(&context.paths) {
+    match download_volumes_export(&context.paths) {
         Ok(path) => json_response(
             200,
             json!({
-                "message": format!("shared 数据已导出：{}", path.display()),
+                "message": format!("volumes 数据已导出：{}", path.display()),
                 "path": path.display().to_string()
             }),
         ),
         Err(error) => json_response(
             500,
             json!({
-                "message": format!("导出 shared 数据失败：{error}")
+                "message": format!("导出 volumes 数据失败：{error}")
             }),
         ),
     }
 }
 
-fn download_shared_export(paths: &PortablePaths) -> Result<std::path::PathBuf, LocalApiError> {
+fn download_volumes_export(paths: &PortablePaths) -> Result<std::path::PathBuf, LocalApiError> {
     fs::create_dir_all(paths.exports_dir()).map_err(LocalApiError::WriteExport)?;
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -474,7 +476,7 @@ fn download_shared_export(paths: &PortablePaths) -> Result<std::path::PathBuf, L
         .as_secs();
     let target = paths
         .exports_dir()
-        .join(format!("shared-export-{timestamp}.tar.gz"));
+        .join(format!("volumes-export-{timestamp}.tar.gz"));
 
     let mut stream = TcpStream::connect(("127.0.0.1", GUEST_EXPORT_PORT))
         .map_err(LocalApiError::ConnectExportServer)?;
