@@ -58,6 +58,77 @@ write_files:
         done
       chmod -R a+rwX "$SHARED_DIR"
 
+      # `shared/` mirrors Linux absolute paths for existing compose files.
+      # Example: shared/mnt/service/config.properties becomes /mnt/service/config.properties.
+      # The package runtime owns /mnt/windows-image-run and /opt/windows-image-run, so those
+      # paths are never published from shared data.
+      is_reserved_shared_target() {
+        case "$1" in
+          /mnt/windows-image-run|/mnt/windows-image-run/*|/opt/windows-image-run|/opt/windows-image-run/*)
+            return 0
+            ;;
+          *)
+            return 1
+            ;;
+        esac
+      }
+
+      publish_shared_absolute_path() {
+        local source_path="$1"
+        local relative_path
+        local target
+        local parent
+        local child
+
+        # Convert a downloaded shared path back to its Linux absolute target.
+        # Directories that already exist, such as /mnt or /opt, are traversed so their
+        # children can be published without replacing the base system directory.
+        relative_path="${source_path#$SHARED_DIR/}"
+        if [ -z "$relative_path" ] || [ "$relative_path" = "$source_path" ]; then
+          return
+        fi
+
+        target="/$relative_path"
+        if is_reserved_shared_target "$target"; then
+          echo "Skip reserved shared compatibility path $target." >&2
+          return
+        fi
+
+        if [ -L "$target" ]; then
+          rm -f "$target"
+          ln -s "$source_path" "$target"
+          return
+        fi
+
+        if [ ! -e "$target" ]; then
+          parent="$(dirname "$target")"
+          mkdir -p "$parent"
+          ln -s "$source_path" "$target"
+          return
+        fi
+
+        if [ -d "$target" ] && [ -d "$source_path" ]; then
+          shopt -s nullglob
+          for child in "$source_path"/*; do
+            publish_shared_absolute_path "$child"
+          done
+          return
+        fi
+
+        echo "Skip shared compatibility path $target because it already exists and is not a compatible directory or symlink." >&2
+      }
+
+      publish_shared_absolute_paths() {
+        local shared_entry
+
+        shopt -s nullglob
+        for shared_entry in "$SHARED_DIR"/*; do
+          publish_shared_absolute_path "$shared_entry"
+        done
+      }
+
+      publish_shared_absolute_paths
+
       systemctl start docker
 
       shopt -s nullglob
