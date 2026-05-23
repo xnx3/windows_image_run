@@ -57,46 +57,26 @@
 
 ### 3.3 用户提供的业务文件
 
-用户只需要按约定放文件，不需要进入 Docker Host：
+用户只需要维护根目录下的 `docker-compose/` 业务项目目录，不需要进入 Docker Host：
 
 ```text
 docker-compose/
   docker-compose.yml
   images/
-    *.tar
+    *.tar / *.tar.gz / *.tgz
   volumes/
+    mnt/...
+    opt/...
 ```
 
-约定：
+简要规则：
 
-- `docker-compose/docker-compose.yml` 是唯一 compose 文件入口。
-- `docker-compose/images/*.tar`、`*.tar.gz` 或 `*.tgz` 是用户用 `docker save` 导出的镜像包。
-- Docker Host 启动后负责加载 `docker-compose/images/*.tar`、`*.tar.gz` 和 `*.tgz`。
-- Docker Host 加载完成后执行 `docker compose -f docker-compose/docker-compose.yml up`。
-- `docker-compose/volumes/` 是业务容器配置文件和初始数据目录。
-- 为兼容已有 compose，`docker-compose/volumes/` 可按 Linux 绝对路径结构摆放，例如 `docker-compose/volumes/mnt/service/config.properties` 会发布为 Docker Host 内的 `/mnt/service/config.properties`，`docker-compose/volumes/opt/app/config.yml` 会发布为 `/opt/app/config.yml`。
+- `docker-compose/docker-compose.yml` 是唯一 compose 文件入口，多个服务和多个镜像都写在这一个文件里。
+- `docker-compose/images/` 放业务镜像离线包，启动时会全部执行 `docker load`。
+- `docker-compose/volumes/` 按 Linux 绝对路径镜像配置和初始数据，例如 `docker-compose/volumes/mnt/service/config.properties` 对应 Docker Host 内的 `/mnt/service/config.properties`。
 - 第一阶段固定把 Windows `127.0.0.1:18080` 转发到 Docker Host `8080`，业务 Web 服务应在 Docker Host 内监听或映射到 `8080`。
 
-第一阶段不支持 UI 选择任意 compose 文件、任意镜像目录或任意主机路径。
-
-准备业务镜像 tar 的示例：
-
-```powershell
-docker build -t your-image:latest .
-docker save -o docker-compose/images/your-image.tar your-image:latest
-# 或者压缩后放入：
-# docker save your-image:latest | gzip > docker-compose/images/your-image.tar.gz
-```
-
-`docker-compose.yml` 中的服务名可以自定，但 Web 服务需要映射到 Docker Host 的 `8080`，例如：
-
-```yaml
-services:
-  web:
-    image: your-image:latest
-    ports:
-      - "8080:80"
-```
+详细放置规则、镜像命名、多个镜像一起启动、volumes 绝对路径映射和更新方式见：[docker-compose/README.md](docker-compose/README.md)。
 
 ### 3.4 UI 与后端 API
 
@@ -198,9 +178,10 @@ windows_image_run/
     overlay/
       user.qcow2
   docker-compose/
+    README.md
     docker-compose.yml
     images/
-      *.tar
+      *.tar / *.tar.gz / *.tgz
     volumes/
   data/
     config/
@@ -478,18 +459,4 @@ QEMU、Linux Docker Host、Docker Engine、Chromium 和业务镜像涉及许可�
 - `127.0.0.1:18081`：启动器提供包文件服务，只给 Docker Host 拉取 `docker-compose/` 项目初始文件。
 - `127.0.0.1:18082`：Docker Host 导出和诊断服务，启动器可通过它导出 `docker-compose/volumes` 数据，也可读取 Docker/containerd/compose 状态。
 
-`docker-compose/volumes/` 不是实时双向同步目录。启动时它会作为初始文件传入 Docker Host；运行期数据保存在 `images/overlay/user.qcow2`。需要备份或迁移运行数据时，使用 UI 的“导出 volumes 数据”按钮，导出的压缩包会保存到：
-
-```text
-exports/volumes-export-时间戳.tar.gz
-```
-
-为了兼容既有 compose，`docker-compose/volumes/` 可以按 Linux 绝对路径结构发布到 Docker Host 内。业务 compose 可以继续使用：
-
-```text
-docker-compose/volumes/mnt/service/... -> /mnt/service/...
-docker-compose/volumes/mnt/redis/...   -> /mnt/redis/...
-docker-compose/volumes/opt/app/...     -> /opt/app/...
-```
-
-首次启动会把 `docker-compose/images/` 中的镜像包传入 Docker Host 并执行 `docker load`。在纯 TCG 下，几百 MB 的镜像首次导入可能需要数分钟；后续状态会写入 overlay，重启会更快。
+`docker-compose/` 业务目录的文件放置、镜像包命名、多个镜像一起启动、volumes 绝对路径映射、导出边界和更新方式统一见：[docker-compose/README.md](docker-compose/README.md)。
