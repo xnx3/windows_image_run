@@ -2,7 +2,7 @@
 /target/
 /windows-image-run-launcher.exe
 
-# 随包运行时体积很大，版本需要在发布材料中记录，不直接提交到源码仓库。
+# 随包运行时属于发布物，只在 Git 中保留目录占位。
 /runtime/chromium/*
 !/runtime/chromium/.gitkeep
 /runtime/qemu/*
@@ -10,33 +10,32 @@
 /runtime/firmware/*
 !/runtime/firmware/.gitkeep
 
-# 镜像和 overlay 属于发布物或用户数据，避免误提交大文件和个人状态。
+# Docker Host 基础盘和 overlay 属于发布物或用户状态，只保留目录占位。
 /images/base/*
 !/images/base/.gitkeep
 /images/overlay/*
 !/images/overlay/.gitkeep
+
+# docker-compose/images 放业务镜像包，docker-compose/volumes 放绝对路径映射数据；
+# 这些内容通常体积较大或带有用户环境差异，不能直接进入源码历史。
 /docker-compose/images/*
 !/docker-compose/images/.gitkeep
 /docker-compose/volumes/*
 !/docker-compose/volumes/.gitkeep
 
-# 旧版本地运行资料目录已经不再作为主结构使用，但继续忽略，避免升级目录结构后
-# 用户机器上残留的大镜像包、配置文件或运行数据突然进入 Git 状态。
+# 旧版本地运行资料目录不再作为主结构使用，但继续忽略；
+# 这样升级到 docker-compose/ 结构后，用户机器上残留的大镜像包、配置和数据不会突然进入 Git 状态。
 /compose/
 /container-images/*
 /shared/*
 
-# compose 文件是用户业务入口，默认允许提交占位示例，实际发布包可替换。
-
-# 配置、状态、日志和共享目录都在运行时产生，只保留目录占位。
+# 配置、状态、日志和导出文件都在运行时产生，只保留目录占位。
 /data/config/*
 !/data/config/.gitkeep
 /data/state/*
 !/data/state/.gitkeep
 /logs/*
 !/logs/.gitkeep
-/shared/*
-!/shared/.gitkeep
 /exports/*
 !/exports/.gitkeep
 /.bake/
