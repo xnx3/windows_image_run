@@ -15,31 +15,19 @@ echo [Windows Image Run] restarting from:
 echo %ROOT%
 echo.
 
-rem Stop only processes that belong to this portable package. Matching the
-rem command line/root path avoids killing unrelated QEMU or launcher
-rem processes from another copied package.
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$root = (Resolve-Path -LiteralPath '.').Path; " ^
-  "$escapedRoot = [regex]::Escape($root); " ^
-  "$names = @('windows-image-run-launcher','qemu-system-x86_64','qemu-system-x86_64w'); " ^
-  "Get-CimInstance Win32_Process | Where-Object { " ^
-  "  $names -contains $_.Name.Replace('.exe','') -and " ^
-  "  ($_.ExecutablePath -like (Join-Path $root '*') -or $_.CommandLine -match $escapedRoot) " ^
-  "} | ForEach-Object { " ^
-  "  Write-Host ('Stopping {0} ({1})' -f $_.Name, $_.ProcessId); " ^
-  "  Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue " ^
-  "}"
+rem Stop only processes that belong to this portable package. The command is
+rem kept on one physical line because cmd.exe is strict about batch line endings.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$root = (Resolve-Path -LiteralPath '.').Path; $escapedRoot = [regex]::Escape($root); $names = @('windows-image-run-launcher','qemu-system-x86_64','qemu-system-x86_64w'); Get-CimInstance Win32_Process | Where-Object { $names -contains $_.Name.Replace('.exe','') -and ($_.ExecutablePath -like (Join-Path $root '*') -or $_.CommandLine -match $escapedRoot) } | ForEach-Object { Write-Host ('Stopping {0} ({1})' -f $_.Name, $_.ProcessId); Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
 
 rem Give Windows a short moment to release the instance lock and QEMU file
 rem handles before starting again.
 timeout /t 2 /nobreak >nul
 
-rem 在源码开发目录中，根目录 exe 只是从 target\debug 复制出来的便携包入口。
-rem 只要源码存在，就先重新构建并覆盖根目录 exe，避免旧启动器继续使用已经
-rem 废弃的 compose/、container-images/、shared/ 等目录合同。
+rem In a source checkout, the root launcher exe is only a copied runtime entry.
+rem Always rebuild it so restart.bat cannot reuse stale path rules from an old exe.
 if exist "%SOURCE_MANIFEST%" goto :build_from_source
 
-rem 发布包通常不包含源码，只包含根目录启动器 exe；这种情况下直接启动随包 exe。
+rem In a packaged release, source files are absent and the bundled root exe is used.
 if exist "%LAUNCHER_EXE%" goto :start_launcher
 
 echo [ERROR] windows-image-run-launcher.exe was not found, and source tree was not detected.
