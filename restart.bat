@@ -9,6 +9,7 @@ cd /d "%~dp0"
 set "ROOT=%CD%"
 set "LAUNCHER_EXE=%ROOT%\windows-image-run-launcher.exe"
 set "DEBUG_EXE=%ROOT%\target\debug\windows-image-run-launcher.exe"
+set "SOURCE_MANIFEST=%ROOT%\apps\launcher\Cargo.toml"
 
 echo [Windows Image Run] restarting from:
 echo %ROOT%
@@ -33,20 +34,24 @@ rem Give Windows a short moment to release the instance lock and QEMU file
 rem handles before starting again.
 timeout /t 2 /nobreak >nul
 
-rem In a packaged release, the launcher exe should sit next to this bat file.
-rem In the source tree, build the debug exe and copy it to the root before
-rem starting. The launcher derives the portable root from its own exe path,
-rem so running target\debug\windows-image-run-launcher.exe directly would
-rem incorrectly treat target\debug as the package root.
-if exist "%LAUNCHER_EXE%" (
-  start "" "%LAUNCHER_EXE%"
-  goto :done
-)
+rem 在源码开发目录中，根目录 exe 只是从 target\debug 复制出来的便携包入口。
+rem 只要源码存在，就先重新构建并覆盖根目录 exe，避免旧启动器继续使用已经
+rem 废弃的 compose/、container-images/、shared/ 等目录合同。
+if exist "%SOURCE_MANIFEST%" goto :build_from_source
 
+rem 发布包通常不包含源码，只包含根目录启动器 exe；这种情况下直接启动随包 exe。
+if exist "%LAUNCHER_EXE%" goto :start_launcher
+
+echo [ERROR] windows-image-run-launcher.exe was not found, and source tree was not detected.
+echo Build the launcher first or place the release exe next to restart.bat.
+pause
+exit /b 1
+
+:build_from_source
 where cargo >nul 2>nul
 if errorlevel 1 (
-  echo [ERROR] windows-image-run-launcher.exe was not found, and cargo is not available.
-  echo Build the launcher first or place the release exe next to restart.bat.
+  echo [ERROR] source tree was detected, but cargo is not available.
+  echo Install Rust/Cargo or run from a packaged release that contains windows-image-run-launcher.exe.
   pause
   exit /b 1
 )
@@ -65,6 +70,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
+:start_launcher
 start "" "%LAUNCHER_EXE%"
 
 :done
