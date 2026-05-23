@@ -13,8 +13,8 @@
 - 发布形态优先做便携压缩包，不优先做安装包。
 - 便携包内置 Chromium 运行环境，不依赖用户系统已安装 WebView2 才能打开 UI。
 - Docker Host 基础镜像只读，运行状态写入 overlay。
-- 支持固定 `shared` 目录共享、固定 `compose` 目录、固定 `container-images` 目录、CPU/内存手动配置。
-- 同一便携包禁止多实例运行，避免 QEMU、overlay、Docker 数据和共享目录并发冲突。
+- 支持固定 `docker-compose` 项目目录（含 `docker-compose.yml`、`images/`、`volumes/`）、CPU/内存手动配置。
+- 同一便携包禁止多实例运行，避免 QEMU、overlay、Docker 数据和 volumes 目录并发冲突。
 
 ## 2. 第一阶段原则
 
@@ -60,21 +60,21 @@
 用户只需要按约定放文件，不需要进入 Docker Host：
 
 ```text
-compose/
+docker-compose/
   docker-compose.yml
-container-images/
-  *.tar
-shared/
+  images/
+    *.tar
+  volumes/
 ```
 
 约定：
 
-- `compose/docker-compose.yml` 是唯一 compose 文件入口。
-- `container-images/*.tar`、`*.tar.gz` 或 `*.tgz` 是用户用 `docker save` 导出的镜像包。
-- Docker Host 启动后负责加载 `container-images/*.tar`、`*.tar.gz` 和 `*.tgz`。
-- Docker Host 加载完成后执行 `docker compose -f compose/docker-compose.yml up`。
-- `shared/` 是业务容器需要和 Windows 共享文件时使用的固定目录。
-- 为兼容已有 compose，`shared/` 可按 Linux 绝对路径结构摆放，例如 `shared/mnt/service/config.properties` 会发布为 Docker Host 内的 `/mnt/service/config.properties`，`shared/opt/app/config.yml` 会发布为 `/opt/app/config.yml`。
+- `docker-compose/docker-compose.yml` 是唯一 compose 文件入口。
+- `docker-compose/images/*.tar`、`*.tar.gz` 或 `*.tgz` 是用户用 `docker save` 导出的镜像包。
+- Docker Host 启动后负责加载 `docker-compose/images/*.tar`、`*.tar.gz` 和 `*.tgz`。
+- Docker Host 加载完成后执行 `docker compose -f docker-compose/docker-compose.yml up`。
+- `docker-compose/volumes/` 是业务容器配置文件和初始数据目录。
+- 为兼容已有 compose，`docker-compose/volumes/` 可按 Linux 绝对路径结构摆放，例如 `docker-compose/volumes/mnt/service/config.properties` 会发布为 Docker Host 内的 `/mnt/service/config.properties`，`docker-compose/volumes/opt/app/config.yml` 会发布为 `/opt/app/config.yml`。
 - 第一阶段固定把 Windows `127.0.0.1:18080` 转发到 Docker Host `8080`，业务 Web 服务应在 Docker Host 内监听或映射到 `8080`。
 
 第一阶段不支持 UI 选择任意 compose 文件、任意镜像目录或任意主机路径。
@@ -83,9 +83,9 @@ shared/
 
 ```powershell
 docker build -t your-image:latest .
-docker save -o container-images/your-image.tar your-image:latest
+docker save -o docker-compose/images/your-image.tar your-image:latest
 # 或者压缩后放入：
-# docker save your-image:latest | gzip > container-images/your-image.tar.gz
+# docker save your-image:latest | gzip > docker-compose/images/your-image.tar.gz
 ```
 
 `docker-compose.yml` 中的服务名可以自定，但 Web 服务需要映射到 Docker Host 的 `8080`，例如：
@@ -110,7 +110,7 @@ services:
 - CPU 核心数配置。
 - 内存大小配置。
 - 打开日志目录。
-- 打开共享目录。
+- 打开 volumes 目录。
 
 第一阶段后端 API 白名单限定为：
 
@@ -118,7 +118,7 @@ services:
 - `stop`
 - `getStatus`
 - `openLogsDir`
-- `openSharedDir`
+- `openVolumesDir`
 - `getResourceConfig`
 - `saveResourceConfig`
 
@@ -133,7 +133,7 @@ services:
 - 内存大小来自用户配置，但必须校验范围。
 - 使用 user-mode network。
 - 使用只读 Docker Host 基础镜像和可写 overlay。
-- 固定暴露 `compose/`、`container-images/` 和 `shared/` 给 Docker Host。
+- 固定暴露 `docker-compose/` 项目目录给 Docker Host。
 
 第一阶段不开放显示分辨率、磁盘、网络、共享路径或任意 QEMU 参数配置。
 
@@ -141,11 +141,11 @@ services:
 
 - Docker Host 基础镜像放在 `images/base/`。
 - 用户 overlay 放在 `images/overlay/`。
-- Docker 镜像 tar 放在 `container-images/`。
-- compose 文件放在 `compose/`。
+- Docker 镜像 tar 放在 `docker-compose/images/`。
+- compose 文件放在 `docker-compose/`。
 - 日志放在 `logs/`。
 - 配置和状态放在 `data/`。
-- 共享目录固定为 `shared/`。
+- volumes 目录固定为 `docker-compose/volumes/`。
 - UI 不提供打开 `data/` 目录的入口，避免普通用户误改内部配置或状态。
 
 ### 3.7 进程与故障策略
@@ -197,11 +197,11 @@ windows_image_run/
       docker-host.qcow2
     overlay/
       user.qcow2
-  compose/
+  docker-compose/
     docker-compose.yml
-  container-images/
-    *.tar
-  shared/
+    images/
+      *.tar
+    volumes/
   data/
     config/
     state/
@@ -213,7 +213,7 @@ windows_image_run/
 
 说明：
 
-- `runtime/`、`images/`、`compose/`、`container-images/`、`shared/`、`data/`、`logs/` 都必须按便携包根目录相对路径解析。
+- `runtime/`、`images/`、`docker-compose/`、`data/`、`logs/` 都必须按便携包根目录相对路径解析。
 - 第一阶段不创建 `backups/` 作为用户功能目录，避免提前引入备份/恢复语义。
 - `LICENSES/`、`NOTICE`、`SOURCE-OFFER` 和发布检查清单放到公开发布前再补，不进入第一阶段最小骨架。
 
@@ -224,7 +224,7 @@ windows_image_run/
 3. 实现便携包相对路径解析和单实例锁。
 4. 跑通内置 Chromium 打开 HTML UI。
 5. 跑通 HTML 按钮调用后端启动 QEMU。
-6. 接入 Docker Host 基础镜像、overlay、固定 compose/container-images/shared 目录。
+6. 接入 Docker Host 基础镜像、overlay、固定 `docker-compose/` 项目目录。
 7. 补齐诊断、停止、崩溃处理、日志和第一阶段测试矩阵。
 
 拿到 QEMU、qemu-img、Docker Host 基础镜像、Docker 镜像 tar 和 `docker-compose.yml` 后，可以先运行：
@@ -259,7 +259,7 @@ restart.bat
 
 `restart.bat` 会先停止当前便携包内已运行的启动器和 QEMU；如果已经启动，双击它就是重启。源码开发目录下如果还没有根目录 `windows-image-run-launcher.exe`，它会先执行 `cargo build -p windows-image-run-launcher`，再把构建产物复制到根目录启动，避免直接运行 `target/debug` 里的 exe 导致便携包根目录解析错误。
 
-启动器打开内置 UI 后点击“启动”。Docker Host 会启动 QEMU，加载 `container-images/` 下的镜像包，并执行 `compose/docker-compose.yml`。
+启动器打开内置 UI 后点击“启动”。Docker Host 会启动 QEMU，加载 `docker-compose/images/` 下的镜像包，并执行 `docker-compose/docker-compose.yml`。
 
 业务 Web 服务固定从 Windows 访问：
 
@@ -288,10 +288,10 @@ Docker 加载进去的业务镜像、容器状态、Docker 数据和虚拟机运
 ```text
 runtime/qemu/
 images/base/docker-host.qcow2
-compose/docker-compose.yml
-container-images/
-shared/service/config.properties
-shared/service/domain.json
+docker-compose/docker-compose.yml
+docker-compose/images/
+docker-compose/volumes/mnt/service/config.properties
+docker-compose/volumes/mnt/service/domain.json
 ```
 
 发布给别人前不要带：
@@ -305,10 +305,10 @@ logs/
 如果业务不希望带测试数据，还应清空这些运行数据目录，只保留目录本身：
 
 ```text
-shared/service/logs/
-shared/service/cache/
-shared/service/data/
-shared/redis/datafile/
+docker-compose/volumes/mnt/service/logs/
+docker-compose/volumes/mnt/service/cache/
+docker-compose/volumes/mnt/service/data/
+docker-compose/volumes/mnt/redis/datafile/
 ```
 
 本地测试后想恢复干净状态，可以先停止启动器和 QEMU，然后删除：
@@ -317,10 +317,10 @@ shared/redis/datafile/
 Remove-Item -LiteralPath images/overlay/user.qcow2 -Force
 Remove-Item -LiteralPath logs/* -Recurse -Force
 Remove-Item -LiteralPath data/state/* -Recurse -Force
-Remove-Item -LiteralPath shared/service/logs/* -Recurse -Force
-Remove-Item -LiteralPath shared/service/cache/* -Recurse -Force
-Remove-Item -LiteralPath shared/service/data/* -Recurse -Force
-Remove-Item -LiteralPath shared/redis/datafile/* -Recurse -Force
+Remove-Item -LiteralPath docker-compose/volumes/mnt/service/logs/* -Recurse -Force
+Remove-Item -LiteralPath docker-compose/volumes/mnt/service/cache/* -Recurse -Force
+Remove-Item -LiteralPath docker-compose/volumes/mnt/service/data/* -Recurse -Force
+Remove-Item -LiteralPath docker-compose/volumes/mnt/redis/datafile/* -Recurse -Force
 ```
 
 这些命令只清理运行态文件，不会删除 Docker Host 基础盘和业务镜像包。
@@ -330,8 +330,8 @@ Remove-Item -LiteralPath shared/redis/datafile/* -Recurse -Force
 - 双击便携包内启动器后能通过内置 Chromium 打开内置 HTML UI。
 - UI 显示启动中、运行中、失败、已停止等状态。
 - 点击启动后能启动随包预置的 Docker Host。
-- Docker Host 自动加载 `container-images/*.tar`。
-- Docker Host 自动执行 `compose/docker-compose.yml`。
+- Docker Host 自动加载 `docker-compose/images/*.tar`。
+- Docker Host 自动执行 `docker-compose/docker-compose.yml`。
 - 用户不需要进入 QEMU 镜像内部操作。
 - Web 服务可通过 Windows `127.0.0.1:18080` 访问。
 - 用户可点击停止。
@@ -339,10 +339,10 @@ Remove-Item -LiteralPath shared/redis/datafile/* -Recurse -Force
 - 重复双击同一便携包不会启动第二个 QEMU 实例，并显示明确中文提示。
 - 用户可输入 CPU 核心数和内存大小。
 - 非法 CPU/内存配置会被后端拒绝并显示中文错误。
-- QEMU 文件缺失、Docker Host 镜像损坏、compose 缺失、容器镜像缺失、Chromium 缺失或损坏、共享目录不可用、overlay 占用时，UI 显示中文错误并写入日志。
+- QEMU 文件缺失、Docker Host 镜像损坏、compose 缺失、容器镜像缺失、Chromium 缺失或损坏、volumes 目录不可用、overlay 占用时，UI 显示中文错误并写入日志。
 - Docker Host 基础镜像保持只读。
 - overlay 跟随便携包目录保存。
-- 便携包目录移动或重命名后，启动、Docker Host 镜像、overlay、compose、container-images、日志和共享目录仍可正常工作。
+- 便携包目录移动或重命名后，启动、Docker Host 镜像、overlay、compose、docker-compose/images、日志和 volumes 目录仍可正常工作。
 - 中文路径和空格路径下能正常工作。
 - 程序不写系统目录、不修改系统注册表、不默认要求管理员权限。
 
@@ -360,10 +360,10 @@ Remove-Item -LiteralPath shared/redis/datafile/* -Recurse -Force
 - Chromium 运行环境缺失或损坏。
 - QEMU 文件缺失。
 - Docker Host 镜像缺失或损坏。
-- `compose/docker-compose.yml` 缺失。
-- `container-images/` 没有镜像 tar。
+- `docker-compose/docker-compose.yml` 缺失。
+- `docker-compose/images/` 没有镜像 tar。
 - overlay 缺失、损坏或占用。
-- `shared` 目录异常。
+- `docker-compose/volumes` 目录异常。
 - 低内存。
 - CPU/内存配置异常。
 - 同一便携包多开。
@@ -393,13 +393,13 @@ Docker Host qcow2 需要预装 Docker Engine、compose 能力和自动启动脚�
 - 在发布文档中记录 Chromium 信息。
 - 后续再评估安装包模式或系统 WebView2 模式。
 
-### R3：共享目录数据安全
+### R3：volumes 目录数据安全
 
 可读写共享会扩大数据安全风险。
 
 应对：
 
-- 只共享便携包内固定 `shared` 目录。
+- 只发布便携包内固定 `docker-compose/volumes` 目录。
 - 后端拒绝任意主机路径输入。
 - UI 不暴露任意路径选择。
 
@@ -425,7 +425,7 @@ Docker Host qcow2 需要预装 Docker Engine、compose 能力和自动启动脚�
 
 ### R6：多实例导致数据损坏
 
-多个 QEMU 同时使用同一 overlay、Docker 数据或共享目录可能造成数据损坏。
+多个 QEMU 同时使用同一 overlay、Docker 数据或 volumes 目录可能造成数据损坏。
 
 应对：
 
@@ -475,22 +475,21 @@ QEMU、Linux Docker Host、Docker Engine、Chromium 和业务镜像涉及许可�
 当前便携包不依赖 `virtfs/9p`、QEMU SMB、WHPX、Hyper-V、Docker Desktop 或宿主机 Docker。为了保证通用性，QEMU 固定使用 TCG 软件模拟，宿主和 Docker Host 之间只通过本机回环 TCP 端口通信。
 
 - `127.0.0.1:18080`：Windows 访问业务 Web 服务，转发到 Docker Host 内的 `8080`。
-- `127.0.0.1:18081`：启动器提供包文件服务，只给 Docker Host 拉取 `compose/`、`container-images/` 和 `shared/` 初始文件。
-- `127.0.0.1:18082`：Docker Host 导出和诊断服务，启动器可通过它导出 `shared` 数据，也可读取 Docker/containerd/compose 状态。
+- `127.0.0.1:18081`：启动器提供包文件服务，只给 Docker Host 拉取 `docker-compose/` 项目初始文件。
+- `127.0.0.1:18082`：Docker Host 导出和诊断服务，启动器可通过它导出 `docker-compose/volumes` 数据，也可读取 Docker/containerd/compose 状态。
 
-`shared/` 不是实时共享目录。启动时它会作为初始文件传入 Docker Host；运行期数据保存在 `images/overlay/user.qcow2`。需要备份或迁移运行数据时，使用 UI 的“导出运行数据”按钮，导出的压缩包会保存到：
-
-```text
-exports/shared-export-时间戳.tar.gz
-```
-
-为了兼容既有 compose，Docker Host 内部仍保留 `/mnt/windows-image-run` 路径，它会指向实际运行目录 `/opt/windows-image-run`。另外，`shared/` 可以按 Linux 绝对路径结构发布到 Docker Host 内。业务 compose 可以继续使用：
+`docker-compose/volumes/` 不是实时双向同步目录。启动时它会作为初始文件传入 Docker Host；运行期数据保存在 `images/overlay/user.qcow2`。需要备份或迁移运行数据时，使用 UI 的“导出 volumes 数据”按钮，导出的压缩包会保存到：
 
 ```text
-/mnt/windows-image-run/shared/...
-shared/mnt/service/... -> /mnt/service/...
-shared/mnt/redis/...   -> /mnt/redis/...
-shared/opt/app/...     -> /opt/app/...
+exports/volumes-export-时间戳.tar.gz
 ```
 
-首次启动会把 `container-images/` 中的镜像包传入 Docker Host 并执行 `docker load`。在纯 TCG 下，几百 MB 的镜像首次导入可能需要数分钟；后续状态会写入 overlay，重启会更快。
+为了兼容既有 compose，`docker-compose/volumes/` 可以按 Linux 绝对路径结构发布到 Docker Host 内。业务 compose 可以继续使用：
+
+```text
+docker-compose/volumes/mnt/service/... -> /mnt/service/...
+docker-compose/volumes/mnt/redis/...   -> /mnt/redis/...
+docker-compose/volumes/opt/app/...     -> /opt/app/...
+```
+
+首次启动会把 `docker-compose/images/` 中的镜像包传入 Docker Host 并执行 `docker load`。在纯 TCG 下，几百 MB 的镜像首次导入可能需要数分钟；后续状态会写入 overlay，重启会更快。
