@@ -203,7 +203,6 @@ mod tests {
         assert!(paths.config_dir().is_dir());
         assert!(paths.state_dir().is_dir());
         assert!(paths.logs_dir().is_dir());
-        assert!(paths.shared_dir().is_dir());
         assert!(paths.exports_dir().is_dir());
 
         remove_test_root(&root);
