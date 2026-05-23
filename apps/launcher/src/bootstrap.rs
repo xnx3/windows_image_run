@@ -22,12 +22,12 @@ pub fn ensure_writable_dirs(paths: &PortablePaths) -> Result<(), BootstrapError>
 fn writable_dirs(paths: &PortablePaths) -> Vec<RequiredDir> {
     vec![
         RequiredDir::new("用户 overlay 目录", paths.overlay_dir()),
-        RequiredDir::new("compose 目录", paths.compose_dir()),
-        RequiredDir::new("Docker 镜像目录", paths.container_images_dir()),
+        RequiredDir::new("Docker Compose 项目目录", paths.docker_compose_dir()),
+        RequiredDir::new("Docker 镜像包目录", paths.compose_images_dir()),
+        RequiredDir::new("Docker volumes 目录", paths.compose_volumes_dir()),
         RequiredDir::new("启动器配置目录", paths.config_dir()),
         RequiredDir::new("启动器状态目录", paths.state_dir()),
         RequiredDir::new("日志目录", paths.logs_dir()),
-        RequiredDir::new("固定共享目录", paths.shared_dir()),
         RequiredDir::new("导出数据目录", paths.exports_dir()),
     ]
 }
@@ -197,8 +197,9 @@ mod tests {
         ensure_writable_dirs(&paths).unwrap();
 
         assert!(paths.overlay_dir().is_dir());
-        assert!(paths.compose_dir().is_dir());
-        assert!(paths.container_images_dir().is_dir());
+        assert!(paths.docker_compose_dir().is_dir());
+        assert!(paths.compose_images_dir().is_dir());
+        assert!(paths.compose_volumes_dir().is_dir());
         assert!(paths.config_dir().is_dir());
         assert!(paths.state_dir().is_dir());
         assert!(paths.logs_dir().is_dir());
@@ -240,3 +241,4 @@ mod tests {
         }
     }
 }
+
