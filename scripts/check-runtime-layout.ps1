@@ -63,17 +63,17 @@ $checks = @(
     },
     @{
         Label = 'docker-compose.yml';
-        Path = Join-Path $Root 'compose/docker-compose.yml';
+        Path = Join-Path $Root 'docker-compose/docker-compose.yml';
         Type = 'File';
     },
     @{
         Label = 'container image tar directory';
-        Path = Join-Path $Root 'container-images';
+        Path = Join-Path $Root 'docker-compose/images';
         Type = 'Directory';
     },
     @{
-        Label = 'Fixed shared directory';
-        Path = Join-Path $Root 'shared';
+        Label = 'Docker volumes directory';
+        Path = Join-Path $Root 'docker-compose/volumes';
         Type = 'Directory';
     },
     @{
@@ -105,7 +105,7 @@ foreach ($check in $checks) {
     }
 }
 
-$imageTarDir = Join-Path $Root 'container-images'
+$imageTarDir = Join-Path $Root 'docker-compose/images'
 if (Test-Path -LiteralPath $imageTarDir -PathType Container) {
     $imageArchives = @(
         Get-ChildItem -LiteralPath $imageTarDir -Filter '*.tar' -File -ErrorAction SilentlyContinue
