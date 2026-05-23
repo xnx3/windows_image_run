@@ -61,10 +61,14 @@ fn run_startup_diagnostics_with_port_check(
     check_file("QEMU 可执行文件", paths.qemu_executable(), &mut issues);
     check_base_image(paths.base_image(), &mut issues);
     check_file("docker-compose.yml", paths.compose_file(), &mut issues);
-    check_container_images(paths.container_images_dir(), &mut issues);
+    check_container_images(paths.compose_images_dir(), &mut issues);
     check_directory("overlay 目录", paths.overlay_dir(), &mut issues);
     check_qemu_img_when_overlay_missing(paths, &mut issues);
-    check_directory("固定共享目录", paths.shared_dir(), &mut issues);
+    check_directory(
+        "Docker volumes 目录",
+        paths.compose_volumes_dir(),
+        &mut issues,
+    );
     check_resource_config(resource_config, &mut issues);
     if should_check_host_web_port {
         check_host_web_port(&mut issues);
@@ -128,7 +132,7 @@ fn check_container_images(path: PathBuf, issues: &mut Vec<DiagnosticIssue>) {
             label: "Docker 镜像目录",
             path,
             suggestion:
-                "请创建 container-images 目录，并放入至少一个 docker save 导出的 .tar 或 .tar.gz 文件。"
+                "请创建 docker-compose/images 目录，并放入至少一个 docker save 导出的 .tar 或 .tar.gz 文件。"
                     .to_string(),
         });
         return;
@@ -143,7 +147,7 @@ fn check_container_images(path: PathBuf, issues: &mut Vec<DiagnosticIssue>) {
     if !has_image_archive {
         issues.push(DiagnosticIssue::MissingContainerImage {
             path,
-            suggestion: "请使用 docker save 导出业务镜像 tar，或提供 tar.gz 压缩后的镜像包，并放入 container-images/。"
+            suggestion: "请使用 docker save 导出业务镜像 tar，或提供 tar.gz 压缩后的镜像包，并放入 docker-compose/images/。"
                 .to_string(),
         });
     }
@@ -354,8 +358,8 @@ mod tests {
     fn reports_missing_qemu_and_base_image() {
         let root = test_root("missing_files");
         fs::create_dir_all(root.join(r"images\overlay")).unwrap();
-        fs::create_dir_all(root.join("shared")).unwrap();
-        fs::create_dir_all(root.join("container-images")).unwrap();
+        fs::create_dir_all(root.join(r"docker-compose\images")).unwrap();
+        fs::create_dir_all(root.join(r"docker-compose\volumes")).unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
 
         let report =
@@ -392,14 +396,17 @@ mod tests {
         fs::create_dir_all(root.join(r"runtime\qemu")).unwrap();
         fs::create_dir_all(root.join(r"images\base")).unwrap();
         fs::create_dir_all(root.join(r"images\overlay")).unwrap();
-        fs::create_dir_all(root.join("compose")).unwrap();
-        fs::create_dir_all(root.join("container-images")).unwrap();
-        fs::create_dir_all(root.join("shared")).unwrap();
+        fs::create_dir_all(root.join(r"docker-compose\images")).unwrap();
+        fs::create_dir_all(root.join(r"docker-compose\volumes")).unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-img.exe"), b"stub").unwrap();
         write_qcow2_stub(root.join(r"images\base\docker-host.qcow2"));
-        fs::write(root.join(r"compose\docker-compose.yml"), b"services: {}").unwrap();
-        fs::write(root.join(r"container-images\app.tar"), b"stub").unwrap();
+        fs::write(
+            root.join(r"docker-compose\docker-compose.yml"),
+            b"services: {}",
+        )
+        .unwrap();
+        fs::write(root.join(r"docker-compose\images\app.tar"), b"stub").unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
 
         let report =
@@ -415,14 +422,17 @@ mod tests {
         fs::create_dir_all(root.join(r"runtime\qemu")).unwrap();
         fs::create_dir_all(root.join(r"images\base")).unwrap();
         fs::create_dir_all(root.join(r"images\overlay")).unwrap();
-        fs::create_dir_all(root.join("compose")).unwrap();
-        fs::create_dir_all(root.join("container-images")).unwrap();
-        fs::create_dir_all(root.join("shared")).unwrap();
+        fs::create_dir_all(root.join(r"docker-compose\images")).unwrap();
+        fs::create_dir_all(root.join(r"docker-compose\volumes")).unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
         write_qcow2_stub(root.join(r"images\base\docker-host.qcow2"));
         fs::write(root.join(r"images\overlay\user.qcow2"), b"stub").unwrap();
-        fs::write(root.join(r"compose\docker-compose.yml"), b"services: {}").unwrap();
-        fs::write(root.join(r"container-images\app.tar"), b"stub").unwrap();
+        fs::write(
+            root.join(r"docker-compose\docker-compose.yml"),
+            b"services: {}",
+        )
+        .unwrap();
+        fs::write(root.join(r"docker-compose\images\app.tar"), b"stub").unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
 
         let report =
@@ -442,14 +452,17 @@ mod tests {
         fs::create_dir_all(root.join(r"runtime\qemu")).unwrap();
         fs::create_dir_all(root.join(r"images\base")).unwrap();
         fs::create_dir_all(root.join(r"images\overlay")).unwrap();
-        fs::create_dir_all(root.join("compose")).unwrap();
-        fs::create_dir_all(root.join("container-images")).unwrap();
-        fs::create_dir_all(root.join("shared")).unwrap();
+        fs::create_dir_all(root.join(r"docker-compose\images")).unwrap();
+        fs::create_dir_all(root.join(r"docker-compose\volumes")).unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-img.exe"), b"stub").unwrap();
         fs::write(root.join(r"images\base\docker-host.qcow2"), b"docker tar").unwrap();
-        fs::write(root.join(r"compose\docker-compose.yml"), b"services: {}").unwrap();
-        fs::write(root.join(r"container-images\app.tar"), b"stub").unwrap();
+        fs::write(
+            root.join(r"docker-compose\docker-compose.yml"),
+            b"services: {}",
+        )
+        .unwrap();
+        fs::write(root.join(r"docker-compose\images\app.tar"), b"stub").unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
 
         let report =
@@ -471,14 +484,17 @@ mod tests {
         fs::create_dir_all(root.join(r"runtime\qemu")).unwrap();
         fs::create_dir_all(root.join(r"images\base")).unwrap();
         fs::create_dir_all(root.join(r"images\overlay")).unwrap();
-        fs::create_dir_all(root.join("compose")).unwrap();
-        fs::create_dir_all(root.join("container-images")).unwrap();
-        fs::create_dir_all(root.join("shared")).unwrap();
+        fs::create_dir_all(root.join(r"docker-compose\images")).unwrap();
+        fs::create_dir_all(root.join(r"docker-compose\volumes")).unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-system-x86_64.exe"), b"stub").unwrap();
         fs::write(root.join(r"runtime\qemu\qemu-img.exe"), b"stub").unwrap();
         write_qcow2_stub(root.join(r"images\base\docker-host.qcow2"));
-        fs::write(root.join(r"compose\docker-compose.yml"), b"services: {}").unwrap();
-        fs::write(root.join(r"container-images\app.tar"), b"stub").unwrap();
+        fs::write(
+            root.join(r"docker-compose\docker-compose.yml"),
+            b"services: {}",
+        )
+        .unwrap();
+        fs::write(root.join(r"docker-compose\images\app.tar"), b"stub").unwrap();
         let paths = PortablePaths::from_exe_path(root.join("launcher.exe")).unwrap();
 
         let report =
