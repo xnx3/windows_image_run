@@ -8,10 +8,10 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      - /mnt/windows-image-run/shared/service/logs:/mnt/service/logs
-      - /mnt/windows-image-run/shared/service/cache:/mnt/service/cache
-      - /mnt/windows-image-run/shared/service/config.properties:/mnt/service/config.properties
-      - /mnt/windows-image-run/shared/service/domain.json:/mnt/service/domain.json
-      - /mnt/windows-image-run/shared/service/data:/mnt/service/data
-      - /mnt/windows-image-run/shared/redis/datafile:/mnt/redis/datafile
+      - /mnt/service/logs:/mnt/service/logs
+      - /mnt/service/cache:/mnt/service/cache
+      - /mnt/service/config.properties:/mnt/service/config.properties
+      - /mnt/service/domain.json:/mnt/service/domain.json
+      - /mnt/service/data:/mnt/service/data
+      - /mnt/redis/datafile:/mnt/redis/datafile
     restart: always
